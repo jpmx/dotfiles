@@ -17,8 +17,8 @@
     commands = -gitk
 [fetch]
     prune = true
-    # pruneTags borra tags locales ausentes en el remote al hacer fetch.
-    # Útil, pero te puede eliminar tags solo-locales o de otro remote. Actívalo a sabiendas:
+    # Al hacer fetch, pruneTags elimina los tags locales que faltan en ese remote.
+    # Actívalo solo si también quieres borrar los tags propios o de otros remotes.
     # pruneTags = true
 [init]
     defaultBranch = main
@@ -35,37 +35,20 @@
     filemode = true
 
 # ---------------------------------------------------------------------------
-# gh como credential helper para HTTPS (forma portable, sin ruta absoluta).
-# El `helper =` vacío resetea la lista para que no se cuele otro helper antes.
+# Usa gh como credential helper para HTTPS. El valor vacío de helper reinicia
+# la lista para que Git consulte primero a gh.
 #
-# Si corres git desde cron/systemd y gh NO está en /usr/bin:/bin, el arreglo
-# correcto es fijar el PATH del entorno, NO hardcodear la ruta aquí:
-#   - crontab:  PATH=/usr/local/bin:/usr/bin:/bin   (línea arriba del job)
-#   - systemd:  Environment=PATH=/usr/local/bin:/usr/bin:/bin   (en el unit)
-# Si aun así prefieres ruta absoluta, usa la real del host (command -v gh).
+# Si ejecutas Git desde cron o systemd, incluye el directorio de gh en el PATH.
+# En crontab, agrega esta línea antes del job:
+#   PATH=/usr/local/bin:/usr/bin:/bin
+# En la sección [Service] de la unidad de systemd, usa:
+#   Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# Si prefieres una ruta absoluta, consulta la de ese host con command -v gh.
 # ---------------------------------------------------------------------------
 [credential "https://github.com"]
     helper =
     helper = !gh auth git-credential
 
-# Atajo para forzar SSH cuando tú lo pidas:
-#   git clone gh:pcel/ti
-#   git remote set-url origin gh:pcel/ti
+# Usa el prefijo gh: cuando quieras conectarte por SSH.
 [url "git@github.com:"]
     insteadOf = gh:
-
-# ---------------------------------------------------------------------------
-# Por default: TODO va por HTTPS + gh (clone, fetch, pull y PUSH). 100%
-# non-interactive, sin depender de ssh-agent ni de una llave cargada.
-#
-# Descomenta estos tres bloques SOLO si necesitas push por SSH en esas orgs
-# (p.ej. deploy keys o política de la org). Fetch/pull seguirían por HTTPS+gh,
-# pero el push exigiría ssh-agent con la llave cargada (vuelve a ser interactivo):
-#
-# [url "git@github.com:pcel/"]
-#     pushInsteadOf = https://github.com/pcel/
-# [url "git@github.com:tusite/"]
-#     pushInsteadOf = https://github.com/tusite/
-# [url "git@github.com:nextpcel/"]
-#     pushInsteadOf = https://github.com/nextpcel/
-# ---------------------------------------------------------------------------

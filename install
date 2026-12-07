@@ -1,102 +1,186 @@
 #!/usr/bin/env bash
-cd "$(dirname "$0")" || { echo "Can't chdir into $(dirname "$0")"; exit 1; }
-[ ! -d "$(echo ~)" ] && { echo "Missing HOME dir: " ~; exit 1; }
+set -eo pipefail
+cd "$(dirname "$0")"
+[[ -n ${HOME:-} && -d $HOME ]] || { echo "No se encontró el directorio HOME" >&2; exit 1; }
+adopt=
+case "$#:${1:-}" in
+  0:) ;;
+  1:--adopt-bashrc) adopt=bashrc ;;
+  1:--adopt-bash-common) adopt=bash_common ;;
+  *) echo "Uso: ./install [--adopt-bashrc | --adopt-bash-common]" >&2; exit 2 ;;
+esac
 
-# Create backup dir
-rm -Rf ~/.dotfiles_backup ~/.bash_aliases
-mkdir -p ~/.dotfiles_backup
-
-# Install ~/.ssh/config on Darwin
-if [ "$(uname)" == "Darwin" ]; then
-  echo -n "$(echo ~)/.ssh/dotfiles_ssh_config - copying..."
-  mkdir -p ~/.ssh/control
-  cp -f ~/.dotfiles/ssh_config_darwin ~/.ssh/dotfiles_ssh_config
+umask 077
+stage=$(mktemp -d "$HOME/.dotfiles-install.XXXXXXXX")
+receipt_tmp=
+trap 'rm -rf "$stage"; if [[ -n $receipt_tmp ]]; then rm -f "$receipt_tmp"; fi' EXIT
+trap 'exit 1' HUP INT TERM
+. ./packages/install/digest.sh
+. ./packages/install/macos-git.sh
+backup=
+os=$(uname -s)
+receipts=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/installed
+mkdir -p "$receipts"
+has_git=no
+history=no
+if git --version >/dev/null 2>&1; then
+  has_git=yes
+  if [[ -e .git ]] && git rev-parse --verify HEAD >/dev/null 2>&1; then history=yes; fi
 fi
-
-# Install ~/.ssh/config on Linux Desktop/Server
-if [ "$XDG_CURRENT_DESKTOP" ] || [ "$GDMSESSION" ]; then
-  echo -n "$(echo ~)/.ssh/ssh_config_linux_client - copying..."
-  mkdir -p ~/.ssh/control
-  cp -f ~/".dotfiles/ssh_config_linux_client" ~/.ssh/dotfiles_ssh_config
-elif [[ "$(uname)" == "Linux" ]]; then
-  echo -n "$(echo ~)/.ssh/ssh_config_linux_server - copying..."
-  mkdir -p ~/.ssh
-  cp -f ~/".dotfiles/ssh_config_linux_server" ~/.ssh/dotfiles_ssh_config
+if [[ $history == no ]]; then
+  echo "El historial de Git no está disponible. Se usarán los recibos de instalación y las plantillas que coincidan byte por byte. Revisa los archivos marcados como personales." >&2
 fi
+: > "$stage/identity"
 
-# Remove previous dotfiles versions
-grep '^# ~/.ssh/config for Darwin with stronger algorithms first' ~/.ssh/config >/dev/null 2>&1 && : > ~/.ssh/config
-grep '^# ~/.ssh/config for Linux ' ~/.ssh/config >/dev/null 2>&1 && : > ~/.ssh/config
-
-# add custom dotfiles_ssh_config
-if ! head -n1 ~/.ssh/config | grep -q '^Include dotfiles_ssh_config' >/dev/null 2>&1; then
-  CURRENT=$(cat ~/.ssh/config 2>/dev/null)
-  echo 'Include dotfiles_ssh_config' > ~/.ssh/config
-  [ "$CURRENT" ] && echo "$CURRENT" >> ~/.ssh/config
-fi
-
-safe_copy() {
-  echo -n "$(echo ~)/.$1 - copying..."
-  [ -f ~/.$1 ] && mv -f ~/.$1 ~/.dotfiles_backup && echo " [saved backup]" || echo
-  cp -f ~/.dotfiles/$1 ~/.$1
+# El recibo identifica los bytes que instalamos. Si el usuario agrega una sección de Git al
+# final, podemos conservarla por separado al actualizar la plantilla.
+match_git_prefix() {
+  local length=$(($1 + 0)) hash=$2 file=$3
+  head -c "$length" "$file" > "$stage/prefix"
+  [[ $(digest 256 < "$stage/prefix") == "$hash" ]] || return 1
+  tail -c "+$((length + 1))" "$file" > "$stage/suffix"
+  awk '/^[ \t]*($|[#;])/ {next} {valid = /^[ \t]*\[/; exit} END {exit (valid == 0 && valid != "")}' "$stage/suffix" || return 1
+  cp "$stage/suffix" "$stage/git-tail" && mv "$stage/prefix" "$stage/managed-git"
 }
 
-# Install dotfiles on ~
-DOTFILES_SAFE=( bashrc bash_common gitconfig gitignore_global
-                vimrc inputrc tmux.conf vimrc dir_colors screenrc)
-for dotfile in "${DOTFILES_SAFE[@]}"; do
-  safe_copy "$dotfile"
+can_update() {
+  local name=$1 file=$2 hash length blob rpm_hash
+  if [[ -f $receipts/$name ]] && read -r hash length < "$receipts/$name" &&
+     [[ $hash =~ ^[0-9a-f]{64}$ && $length =~ ^[0-9]+$ ]]; then
+    if [[ $name == gitconfig && $os == Darwin ]] && match_git_prefix "$length" "$hash" "$file"; then return 0; fi
+    [[ $(digest 256 < "$file") != "$hash" ]] || return 0
+  fi
+  cmp -s "$file" "$name" && return 0
+  cmp -s "$file" "/etc/skel/.$name" && return 0
+  if [[ $name == bashrc && $os == Linux ]]; then
+    cmp -s "$file" /usr/share/base-files/dot.bashrc && return 0
+    if [[ $EUID == 0 ]] && command -v rpm >/dev/null; then
+      rpm_hash=$(rpm -qf --dump "$HOME/.bashrc" 2>/dev/null | awk -v p="$HOME/.bashrc" '$1 == p {print $4}') || rpm_hash=
+      if [[ $rpm_hash =~ ^[0-9a-f]{64}$ && $(digest 256 < "$file") == "$rpm_hash" ]]; then return 0; fi
+    fi
+  fi
+  [[ $name != "$adopt" ]] || return 0
+  if [[ $has_git == yes ]]; then
+    blob=$(git hash-object --no-filters -- "$file") || return 1
+    if [[ $name == gitconfig && -f $HOME/.dotfiles_backup/.installed-gitconfig &&
+          $(< "$HOME/.dotfiles_backup/.installed-gitconfig") == "$blob" ]]; then return 0; fi
+    if [[ $history == yes ]]; then
+      if git log --format= --raw --no-abbrev --no-renames --all HEAD -- "$name" > "$stage/log"; then
+        awk 'NF >= 5 && $4 !~ /^0+$/ && !seen[$4]++ {print $4}' "$stage/log" > "$stage/blobs"
+        grep -Fxq "$blob" "$stage/blobs" && return 0
+      else
+        echo "No se pudo leer el historial de Git de $name. Se usarán las plantillas disponibles." >&2
+      fi
+    fi
+    if [[ $name == gitconfig && $os == Darwin ]]; then legacy_mac_git "$file" && return 0; fi
+  fi
+  return 1
+}
+
+# Prepara los archivos en el mismo filesystem que HOME. Si otro proceso crea el destino
+# primero, conserva su archivo.
+install_new() {
+  mv -n "$1" "$2"
+  if [[ -e $1 ]]; then echo "Otro proceso creó el archivo $2 durante la instalación." >&2; return 1; fi
+}
+
+install_file() {
+  local name=$1 dest="$HOME/.$1" source=$1 existing=no mode hash
+  if [[ -L $dest || ( -e $dest && ! -f $dest ) ]]; then
+    printf 'Se conserva el symlink o archivo especial %s\n' "$dest" >&2; return 0
+  fi
+  rm -f "$stage/before"
+  : > "$stage/blobs"
+  : > "$stage/git-tail"
+  if [[ -f $dest ]]; then
+    existing=yes
+    cp -p "$dest" "$stage/before"
+    if ! can_update "$name" "$stage/before"; then
+      printf 'Se conserva tu archivo personal %s. Para incorporar cambios de la plantilla, haz un merge manual.\n' "$dest" >&2
+      if [[ $name == bashrc || $name == bash_common ]]; then
+        echo "Para crear un respaldo y adoptar esta plantilla, ejecuta ./install --adopt-${name/_/-}." >&2
+      fi
+      return 0
+    fi
+  fi
+  if [[ $name == gitconfig && $os == Darwin && $has_git == yes ]]; then
+    make_mac_git
+    source=$stage/mac-git
+  fi
+  hash=$(digest 256 < "$source")
+  printf '%s %d\n' "$hash" "$(wc -c < "$source")" > "$stage/receipt"
+  cat "$source" > "$stage/new"
+  if [[ $name == gitconfig ]]; then cat "$stage/git-tail" >> "$stage/new"; fi
+  if [[ $existing == yes ]]; then
+    if [[ -L $dest ]] || ! cmp -s "$stage/before" "$dest"; then
+      echo "El archivo $dest cambió durante la instalación." >&2; return 1
+    fi
+    if ! cmp -s "$stage/new" "$dest"; then
+      if [[ -z $backup ]]; then
+        mkdir -p "$HOME/.dotfiles_backup"
+        backup=$(mktemp -d "$HOME/.dotfiles_backup/install.XXXXXXXX")
+        printf 'Se guardan las versiones anteriores en %s\n' "$backup"
+      fi
+      cp -p "$stage/before" "$backup/.$name"
+      mode=$(stat -c '%a' "$dest" 2>/dev/null || stat -f '%Lp' "$dest")
+      chmod "$mode" "$stage/new"
+      mv -f "$stage/new" "$dest"
+    fi
+  else
+    install_new "$stage/new" "$dest"
+  fi
+  rm -f "$stage/new" "$stage/before"
+  if ! cmp -s "$stage/receipt" "$receipts/$name"; then
+    receipt_tmp=$(mktemp "$receipts/.new.XXXXXXXX")
+    cat "$stage/receipt" > "$receipt_tmp"
+    mv -f "$receipt_tmp" "$receipts/$name"
+    receipt_tmp=
+  fi
+}
+
+for name in bashrc bash_common gitignore_global vimrc inputrc tmux.conf dir_colors screenrc; do
+  install_file "$name"
 done
 
-# Check if .bash_profile has no values
-[ -f ~/.bash_apikeys ] && rm -f /.bash_apikeys
-if [ -f ~/.bash_profile ]; then
-  export OLDPATH=$PATH
-  unset HOMEBREW_GITHUB_API_TOKEN GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL
-  unset GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL PATH
-  eval "$(/usr/bin/grep -E 'export [A-Z0-9_]+=' ~/.bash_profile | /usr/bin/grep -Ev '^#|&|\|')"
-  if [ ! "$HOMEBREW_GITHUB_API_TOKEN" ] && [ ! "$GIT_AUTHOR_NAME" ] && \
-     [ ! "$GIT_AUTHOR_EMAIL" ] && [ ! "$GIT_COMMITTER_NAME" ] && \
-     [ ! "$GIT_COMMITTER_EMAIL" ] && [ ! "$PATH" ]; then
-     export PATH=$OLDPATH
-     safe_copy "bash_profile"
-  fi
-  export PATH=$OLDPATH
+if [[ -n ${GIT_CONFIG_GLOBAL:-} && $GIT_CONFIG_GLOBAL != "$HOME/.gitconfig" ]] ||
+   [[ ! -e $HOME/.gitconfig && -f ${XDG_CONFIG_HOME:-$HOME/.config}/git/config ]]; then
+  echo "Se usa tu configuración global de Git en la ruta alternativa."
+elif [[ $os == Darwin && $has_git == no && -e $HOME/.gitconfig ]]; then
+  echo "Se conserva tu configuración de Git en macOS hasta que Git esté disponible." >&2
 else
-  safe_copy "bash_profile"
+  install_file gitconfig
 fi
-echo
-
-# Copy GIT_ variable values to .gitconfig on Desktops clients
-if [[ "$(uname)" =~ Darwin ]]; then
-  # Detect NAME on git config
-  if [ ! "$GIT_AUTHOR_NAME" ] || [ ! "$GIT_COMMITTER_NAME" ]; then
-    echo -n "Enter your NAME  for git commits: " && read -r GIT_AUTHOR_NAME
-    sed -i '' -e '/GIT_AUTHOR_NAME/d' -e '/GIT_COMMITTER_NAME/d' ~/.bash_profile ~/.zprofile
-    echo "export GIT_AUTHOR_NAME='$GIT_AUTHOR_NAME'"    | tee -a ~/.bash_profile ~/.zprofile >/dev/null
-    echo "export GIT_COMMITTER_NAME='$GIT_AUTHOR_NAME'" | tee -a ~/.bash_profile ~/.zprofile >/dev/null
-  fi
-  # Detect EMAIL on git config
-  if [ ! "$GIT_AUTHOR_EMAIL" ] || [ ! "$GIT_COMMITTER_EMAIL" ]; then
-    echo -n "Enter your EMAIL for git commits: " && read -r GIT_AUTHOR_EMAIL
-    sed -i '' -e '/GIT_AUTHOR_EMAIL/d' -e '/GIT_COMMITTER_EMAIL/d' ~/.bash_profile ~/.zprofile
-    echo "export GIT_AUTHOR_EMAIL='$GIT_AUTHOR_EMAIL'"    | tee -a ~/.bash_profile ~/.zprofile >/dev/null
-    echo "export GIT_COMMITTER_EMAIL='$GIT_AUTHOR_EMAIL'" | tee -a ~/.bash_profile ~/.zprofile >/dev/null
-  fi
-  # Save NAME/EMAIL on git
-  [ -f ~/.bash_profile ] && eval "$(grep 'export GIT_' ~/.bash_profile)"
-  echo "Configuring git client on ~/.gitconfig:"
-  [ "$GIT_AUTHOR_NAME" ]  && git config --global user.name  "$GIT_AUTHOR_NAME"
-  [ "$GIT_AUTHOR_EMAIL" ] && git config --global user.email "$GIT_AUTHOR_EMAIL"
-else
-  # Remove custom git names on servers
-  sed -i -e '/GIT_AUTHOR_EMAIL/d' -e '/GIT_COMMITTER_EMAIL/d' ~/.bash_profile ~/.zprofile >/dev/null 2>&1
-  sed -i -e '/GIT_AUTHOR_NAME/d'  -e '/GIT_COMMITTER_NAME/d'  ~/.bash_profile ~/.zprofile >/dev/null 2>&1
-  git config --global --remove-section user >/dev/null 2>&1
+if [[ $os == Darwin && $has_git == yes ]] &&
+   [[ $(git config --global --includes --get core.editor 2>/dev/null) == 'code --wait --new-window' ]]; then
+  echo "Git usa VS Code para tus commits. Si prefieres Vim, ejecuta git config --global core.editor vim" >&2
+fi
+if [[ -f $stage/prompted-identity ]] && [[ -e $HOME/.bash_profile || -L $HOME/.bash_profile ||
+                                           -e $HOME/.zprofile || -L $HOME/.zprofile ]]; then
+  echo "Para reenviar tu identidad de Git por SSH, agrega estas líneas al perfil que cargas al iniciar sesión (~/.bash_profile o ~/.zprofile):"
+  cat "$stage/identity"
+fi
+if [[ ! -e $HOME/.bash_profile && ! -L $HOME/.bash_profile ]]; then
+  cat bash_profile "$stage/identity" > "$stage/bash_profile"
+  install_new "$stage/bash_profile" "$HOME/.bash_profile"
+fi
+if [[ -s $stage/identity && ! -e $HOME/.zprofile && ! -L $HOME/.zprofile ]]; then
+  install_new "$stage/identity" "$HOME/.zprofile"
 fi
 
-# Install Vim Plug
-curl -fLo ~/.vim/autoload/plug.vim --create-dirs \
-    "https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim"
-vim -u NONE -c "set nocp" -c "source ~/.vimrc" -c "PlugInstall" -c "qa!"
-exit 0
+# El instalador de SSH valida su configuración y reporta sus propios errores.
+if ! ./install_ssh; then echo "Falló la instalación de SSH. Revisa el diagnóstico anterior. Se instalaron los demás dotfiles." >&2; fi
+
+if [[ ! -L $HOME/.vimrc ]] && cmp -s vimrc "$HOME/.vimrc" &&
+   command -v curl >/dev/null && command -v vim >/dev/null; then
+  if curl -fLo "$stage/plug.vim" https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim && [[ -s $stage/plug.vim ]]; then
+    mkdir -p "$HOME/.vim/autoload"
+    plug=$(mktemp "$HOME/.vim/autoload/.plug.XXXXXXXX")
+    if cat "$stage/plug.vim" > "$plug" && mv -f "$plug" "$HOME/.vim/autoload/plug.vim"; then
+      vim -u NONE -c "set nocp" -c "source ~/.vimrc" -c "PlugInstall" -c "qa!" || echo "Falló la instalación de los plugins opcionales de Vim." >&2
+    else
+      rm -f "$plug"; echo "No se pudo actualizar vim-plug." >&2
+    fi
+  else
+    echo "Se omite la instalación de los plugins de Vim. La descarga de vim-plug falló o el archivo llegó vacío." >&2
+  fi
+fi

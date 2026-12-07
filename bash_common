@@ -1,47 +1,47 @@
 #!/usr/bin/env bash
 
 #
-# bash_common is used ONLY on interactive sessions
+# bash_common reúne los ajustes para sesiones interactivas.
 #
 
-# Load bash_common once
+# Carga bash_common una sola vez.
 [ "$__DF_BASH_COMMON" ] && return 0
 __DF_BASH_COMMON=true
 
-# Load bashrc
+# Carga bashrc.
 [ ! "$__DF_BASHRC" ] && [ -f ~/.bashrc ] && . ~/.bashrc
 
-# Detect Darwin OS
+# Detecta macOS y los contenedores de Docker.
 DARWIN="" && [[ "$OSTYPE" == *'darwin'* ]] && DARWIN=true
 DOCKER="" && grep -q '/docker/' /proc/1/cgroup 2>/dev/null && DOCKER=true
 
 if [ "$DARWIN" ]; then
-  # Load bash completion
+  # Carga el autocompletado de Bash.
   if [ "$BREW_PREFIX" ] && [ -e "$BREW_PREFIX/etc/bash_completion" ]; then
    . "$BREW_PREFIX/etc/bash_completion"
   fi
 
-  # Add GNU's man pages to MANPATH
+  # Agrega las páginas de manual de GNU al MANPATH.
   if [ "$BREW_PREFIX" ] && [ -d "$BREW_PREFIX/opt/coreutils/libexec/gnuman" ]; then
     export MANPATH="$BREW_PREFIX/opt/coreutils/libexec/gnuman:$MANPATH"
   fi
 fi
 
 ################################
-# Env mods
+# Variables de entorno
 ################################
 
-# Enable terminal colors
+# Activa los colores de la terminal.
 export CLICOLOR=1
 export LSCOLORS=ExFxCxDxBxegedabagacad
 
-# stop checking for mail
+# Desactiva la revisión automática del correo.
 unset MAILCHECK
 
-# Set architecture flags
+# Selecciona los flags de la arquitectura actual.
 export ARCHFLAGS="-arch $(uname -m)"
 
-# Try setup locale (wrong locate sends warning to stderr, but no error)
+# Selecciona un locale disponible para evitar avisos en stderr.
 # unset LANG LC_ALL LC_CTYPE
 if command -v locale >/dev/null 2>&1; then
     LOCALES=$(locale -a 2>/dev/null)
@@ -58,30 +58,29 @@ fi
 export LC_ALL=$LC_CTYPE
 export LANG=$LC_CTYPE
 
-# don't put duplicate lines or lines starting with space in the history.
-# See bash(1) for more options
+# Omite las entradas duplicadas consecutivas del historial. Consulta bash(1) para ver las
+# demás opciones.
 export HISTCONTROL=ignoredups
 export HISTSIZE=-1
 export HISTFILESIZE=-1
 export HISTTIMEFORMAT="%Y-%m-%d %T "
 
-# Default editor
-export EDITOR="vim"
-export GIT_EDITOR="vim"
+# Editor predeterminado
+export EDITOR="${EDITOR:-vim}"
 
-# -- raw ps1
+# Prompt sin color
 # export PS1="[\u@\h \W\]# "
-# -- colored ps1
+# Prompt con color
 # export PS1="\e[32m[\u@\h \e[33m\W\\e[32m]# \e[0m"
-# -- tell bash that the sequence of characters should not be counted in the prompt's length
-# -- using \[ and \]
+# Encierra las secuencias de color entre \[ y \] para que Bash calcule bien el ancho del
+# prompt.
 if [ "$DARWIN" ]; then
   export PS1='\[\e[32m\][\u@\h \[\e[33m\]\W\[\e[32m\]]# \[\e[0m\]'
 else
   export PS1='\[\e[0;33m\][\u@\h \[\e[1;33m\]\W\[\e[0;33m\]]# \[\e[0m\]'
 fi
 
-# Load git-prompt
+# Carga el prompt de Git.
 if [ ! "$DOCKER" ] && [ -f ~/.dotfiles/packages/git-completion/git-prompt.sh ] && hash git >/dev/null 2>&1; then
   export GIT_PS1_SHOWDIRTYSTATE=1
   export GIT_PS1_SHOWCOLORHINTS=1
@@ -97,56 +96,48 @@ fi
 
 
 ################################
-# Terminal Hacks
+# Ajustes de la terminal
 ################################
 
-# Increase terminal baudrate to max
+# Ajusta la velocidad de la terminal a 115200 baudios.
 [ "$SSH_TTY" ] && stty -F $SSH_TTY 115200 >/dev/null 2>&1 || stty 115200 >/dev/null 2>&1
 
-# Case-insensitive globbing (used in pathname expansion)
+# Expande los patrones de rutas sin distinguir mayúsculas y minúsculas.
 shopt -s nocaseglob >/dev/null 2>&1
 
-# Bash includes filenames beginning with a . in the results of filename expansion
+# Incluye los archivos que empiezan con punto al expandir patrones de nombres.
 shopt -s dotglob >/dev/null 2>&1
 
-# Bash will not attempt to search the PATH for possible completions
-# when completion is attempted on an empty line
+# Omite la búsqueda de comandos en el PATH al pedir autocompletado en una línea vacía.
 shopt -s no_empty_cmd_completion >/dev/null 2>&1
 
-# Autocorrect typos in path names when using `cd`
+# Corrige errores de escritura en las rutas al usar cd.
 shopt -s cdspell  >/dev/null 2>&1
 shopt -s dirspell >/dev/null 2>&1
 
-# If necessary, updates the values of LINES and COLUMNS if window size changed
+# Actualiza LINES y COLUMNS cuando cambia el tamaño de la ventana.
 shopt -s checkwinsize >/dev/null 2>&1
 
-# If this is set, Bash checks that a command found in the hash table exists
-# before trying to execute it. If a hashed command no longer exists,
-# a normal path search is performed
+# Comprueba que el ejecutable siga en la ruta guardada en caché. Si ya no está, Bash vuelve
+# a buscarlo en el PATH.
 shopt -s checkhash >/dev/null 2>&1
 
-# Enable 'autocd'   - '**/qux' will enter './foo/bar/baz/qux'
-# Enable 'globstar' - Recursive globbing, e.g. 'echo **/*.txt'
+# Con autocd, escribir **/qux permite entrar a ./foo/bar/baz/qux.
+# Con globstar, un patrón como **/*.txt también busca en los subdirectorios.
 shopt -s globstar >/dev/null 2>&1
 shopt -s autocd >/dev/null 2>&1
 
-# append to the history file, don't overwrite it
+# Agrega las entradas nuevas al archivo de historial al cerrar la sesión.
 shopt -s histappend >/dev/null 2>&1
 
 
-##############################################
-#                                            #
-# DO NOT MODIFY THIS FILE                    #
-# This file will be overwritten on an update #
-#                                            #
-# Use .bash_profile for your custom settings #
-#                                            #
-##############################################
+# Guarda tus ajustes en ~/.bash_profile para seguir recibiendo actualizaciones de la
+# plantilla.
 
-# .dotfiles auto update
+# Actualización automática de los dotfiles
 if [ ! "$DOCKER" ] && [ $((RANDOM % 10)) -eq 0 ] && [ -x ~/.dotfiles/auto_update ]; then
   ( nohup ~/.dotfiles/auto_update >/dev/null 2>&1 & ) >/dev/null 2>&1
 fi
 
-# Load user's .bash_profile
+# Carga el archivo .bash_profile del usuario.
 [ ! "$__DF_PROFILE" ] && [ -f ~/.bash_profile ] && . ~/.bash_profile

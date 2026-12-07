@@ -1,29 +1,38 @@
 #!/usr/bin/env bash
-pushd "$(dirname "$0")" >/dev/null
+cd "$(dirname "$0")" || exit 1
 
-# Check if we have local changes
+# Si hay cambios locales, conserva el checkout tal como está.
 if ! git diff-index --quiet HEAD -- >/dev/null 2>&1; then exit 0; fi
-CURRENT="$(git rev-parse HEAD)"
-if [ $? -ne 0 ] || [ ! "$CURRENT" ]; then exit 1; fi
+CURRENT=$(git rev-parse --verify HEAD) || exit 1
 
 IS_GIT=
 grep -q 'url = git' .git/config && IS_GIT=true
 
-# switch to https
+# Cambia el remote a HTTPS.
 [ "$IS_GIT" ] && sed -i -e 's|url =.*|url = https://github.com/jpmx/dotfiles.git|g' .git/config
 
-# Check if we have a new version
+# Comprueba si hay una versión nueva.
 UPDATE=
 URL="https://github.com/jpmx/dotfiles.git/info/refs?service=git-upload-pack"
 ! curl -m 3 -s -A "git/2.6.2" "$URL" 2>/dev/null | grep -q "$CURRENT" && UPDATE=true
 
-# Switch back to git if not update detected
+# Restaura la URL de Git por SSH si no hay actualizaciones.
 [ "$IS_GIT" ] && [ ! "$UPDATE" ] && sed -i -e 's|url =.*|url = git@github.com:jpmx/dotfiles.git|g' .git/config
 
 [ ! "$UPDATE" ] && exit 0
 
-# Pull and install new version
-git pull  >/dev/null 2>&1 && ./install >/dev/null 2>&1 && echo "New .dotfiles version installed"
+# Guarda el log de la última instalación con los avisos de los pasos opcionales.
+umask 077
+state=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles
+status=0
+if mkdir -p "$state" && git pull > "$state/auto_update.log" 2>&1 &&
+   ./install </dev/null >> "$state/auto_update.log" 2>&1; then
+  echo "Terminó la instalación de los dotfiles. Consulta el log en $state/auto_update.log"
+else
+  status=1
+  echo "Falló la actualización de los dotfiles. Revisa el log en $state/auto_update.log" >&2
+fi
 
-# Switch back to git
+# Restaura la URL de Git por SSH.
 [ "$IS_GIT" ] && sed -i -e 's|url =.*|url = git@github.com:jpmx/dotfiles.git|g' .git/config
+exit "$status"

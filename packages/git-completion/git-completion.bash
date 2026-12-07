@@ -1,98 +1,81 @@
-# bash/zsh completion support for core Git.
+# Autocompletado de Git para Bash y Zsh.
 #
 # Copyright (C) 2006,2007 Shawn O. Pearce <spearce@spearce.org>
-# Conceptually based on gitcompletion (http://gitweb.hawaga.org.uk/).
-# Distributed under the GNU General Public License, version 2.0.
+# Basado en gitcompletion (http://gitweb.hawaga.org.uk/).
+# Se distribuye bajo la GNU General Public License, versión 2.0.
 #
-# The contained completion routines provide support for completing:
+# Estas funciones ofrecen autocompletado para los siguientes elementos.
 #
-#    *) local and remote branch names
-#    *) local and remote tag names
-#    *) .git/remotes file names
-#    *) git 'subcommands'
-#    *) git email aliases for git-send-email
-#    *) tree paths within 'ref:path/to/file' expressions
-#    *) file paths within current working directory and index
-#    *) common --long-options
+#     *) Ramas y tags locales o remotos.
+#     *) Archivos de .git/remotes y subcomandos de Git.
+#     *) Alias de correo para git-send-email.
+#     *) Rutas del árbol en expresiones ref:path/to/file.
+#     *) Rutas del directorio de trabajo y del índice.
+#     *) Opciones largas de uso común (--long-options).
 #
-# To use these routines:
+# Para activar el autocompletado en tu shell, sigue estos pasos.
 #
-#    1) Copy this file to somewhere (e.g. ~/.git-completion.bash).
-#    2) Add the following line to your .bashrc/.zshrc:
-#        source ~/.git-completion.bash
-#    3) Consider changing your PS1 to also show the current branch,
-#       see git-prompt.sh for details.
+# 1) Copia el archivo, por ejemplo a ~/.git-completion.bash.
+# 2) Agrega esta línea a .bashrc o .zshrc:
+#     source ~/.git-completion.bash
+# 3) Si quieres mostrar la rama en PS1, consulta git-prompt.sh.
 #
-# If you use complex aliases of form '!f() { ... }; f', you can use the null
-# command ':' as the first command in the function body to declare the desired
-# completion style.  For example '!f() { : git commit ; ... }; f' will
-# tell the completion to use commit completion.  This also works with aliases
-# of form "!sh -c '...'".  For example, "!sh -c ': git commit ; ... '".
-# Note that "git" is optional --- '!f() { : commit; ...}; f' would complete
-# just like the 'git commit' command.
+# En un alias con la forma '!f() { ... }; f', usa el comando nulo ':' al inicio de la
+# función para elegir el autocompletado. Por ejemplo, '!f() { : git commit ; ... }; f' usa
+# el de git commit. También funciona con "!sh -c ': git commit ; ... '". El prefijo "git" es
+# opcional en ambos casos.
 #
-# To add completion for git subcommands that are implemented in external
-# scripts, define a function of the form '_git_${subcommand}' while replacing
-# all dashes with underscores, and the main git completion will make use of it.
-# For example, to add completion for 'git do-stuff' (which could e.g. live
-# in /usr/bin/git-do-stuff), name the completion function '_git_do_stuff'.
-# See _git_show, _git_bisect etc. below for more examples.
+# Para un subcomando externo, define la función '_git_${subcommand}' y cambia los guiones
+# del nombre por guiones bajos. Por ejemplo, /usr/bin/git-do-stuff se completa como 'git
+# do-stuff' con _git_do_stuff. Consulta también _git_show y _git_bisect.
 #
-# If you have a shell command that is not part of git (and is not called as a
-# git subcommand), but you would still like git-style completion for it, use
-# __git_complete. For example, to use the same completion as for 'git log' also
-# for the 'gl' command:
+# Para reutilizar el autocompletado de Git en otro comando de la shell, usa __git_complete.
+# Este ejemplo asigna el de git log al comando gl.
 #
 #   __git_complete gl git_log
 #
-# Or if the 'gk' command should be completed the same as 'gitk':
+# Este ejemplo asigna el de gitk al comando gk.
 #
 #   __git_complete gk gitk
 #
-# The second parameter of __git_complete gives the completion function; it is
-# resolved as a function named "$2", or "__$2_main", or "_$2" in that order.
-# In the examples above, the actual functions used for completion will be
-# _git_log and __gitk_main.
+# __git_complete busca la función de su segundo argumento en este orden: "$2", "__$2_main" y
+# "_$2". En los ejemplos usa _git_log y __gitk_main.
 #
-# Compatible with bash 3.2.57.
+# Compatible con Bash 3.2.57.
 #
-# You can set the following environment variables to influence the behavior of
-# the completion routines:
+# Estas variables de entorno controlan las sugerencias.
 #
 #   GIT_COMPLETION_CHECKOUT_NO_GUESS
 #
-#     When set to "1", do not include "DWIM" suggestions in git-checkout
-#     and git-switch completion (e.g., completing "foo" when "origin/foo"
-#     exists).
+# El valor "1" desactiva las sugerencias DWIM en git checkout y git switch, como completar
+# "foo" a partir de "origin/foo".
 #
 #   GIT_COMPLETION_SHOW_ALL_COMMANDS
 #
-#     When set to "1" suggest all commands, including plumbing commands
-#     which are hidden by default (e.g. "cat-file" on "git ca<TAB>").
+# Con "1" también se sugieren comandos de bajo nivel, como "cat-file" al escribir "git
+# ca<TAB>".
 #
 #   GIT_COMPLETION_SHOW_ALL
 #
-#     When set to "1" suggest all options, including options which are
-#     typically hidden (e.g. '--allow-empty' for 'git commit').
+# Con "1" se sugieren incluso las opciones ocultas por defecto, como --allow-empty en git
+# commit.
 #
 #   GIT_COMPLETION_IGNORE_CASE
 #
-#     When set, uses for-each-ref '--ignore-case' to find refs that match
-#     case insensitively, even on systems with case sensitive file systems
-#     (e.g., completing tag name "FOO" on "git checkout f<TAB>").
+# Cuando está definida, for-each-ref usa --ignore-case. Así, "git checkout f<TAB>" puede
+# sugerir el tag "FOO" incluso en filesystems que distinguen mayúsculas.
 
 case "$COMP_WORDBREAKS" in
 *:*) : great ;;
 *)   COMP_WORDBREAKS="$COMP_WORDBREAKS:"
 esac
 
-# Discovers the path to the git repository taking any '--git-dir=<path>' and
-# '-C <path>' options into account and stores it in the $__git_repo_path
-# variable.
+# Localiza el repositorio considerando las opciones '--git-dir=<path>' y '-C <path>' y
+# guarda la ruta en $__git_repo_path.
 __git_find_repo_path ()
 {
 	if [ -n "${__git_repo_path-}" ]; then
-		# we already know where it is
+		# La ruta ya está en caché.
 		return
 	fi
 
@@ -113,9 +96,8 @@ __git_find_repo_path ()
 	fi
 }
 
-# Deprecated: use __git_find_repo_path() and $__git_repo_path instead
-# __gitdir accepts 0 or 1 arguments (i.e., location)
-# returns location of .git repo
+# Operación obsoleta. Usa __git_find_repo_path() y $__git_repo_path. __gitdir acepta una
+# ubicación opcional y devuelve la ruta de .git.
 __gitdir ()
 {
 	if [ -z "${1-}" ]; then
@@ -128,26 +110,24 @@ __gitdir ()
 	fi
 }
 
-# Runs git with all the options given as argument, respecting any
-# '--git-dir=<path>' and '-C <path>' options present on the command line
+# Ejecuta git con los argumentos recibidos y respeta '--git-dir=<path>' y '-C <path>' de la
+# línea de comandos.
 __git ()
 {
 	git ${__git_C_args:+"${__git_C_args[@]}"} \
 		${__git_dir:+--git-dir="$__git_dir"} "$@" 2>/dev/null
 }
 
-# Helper function to read the first line of a file into a variable.
-# __git_eread requires 2 arguments, the file path and the name of the
-# variable, in that order.
+# __git_eread lee la primera línea de un archivo. Recibe la ruta y el nombre de la variable
+# de destino, en ese orden.
 #
-# This is taken from git-prompt.sh.
+# Esta función proviene de git-prompt.sh.
 __git_eread ()
 {
 	test -r "$1" && IFS=$'\r\n' read -r "$2" <"$1"
 }
 
-# Runs git in $__git_repo_path to determine whether a pseudoref exists.
-# 1: The pseudo-ref to search
+# Comprueba en $__git_repo_path si existe la pseudoref indicada en el primer argumento.
 __git_pseudoref_exists ()
 {
 	local ref=$1
@@ -155,11 +135,8 @@ __git_pseudoref_exists ()
 
 	__git_find_repo_path
 
-	# If the reftable is in use, we have to shell out to 'git rev-parse'
-	# to determine whether the ref exists instead of looking directly in
-	# the filesystem to determine whether the ref exists. Otherwise, use
-	# Bash builtins since executing Git commands are expensive on some
-	# platforms.
+	# Con reftable, git rev-parse determina si existe la ref. En los demás casos se usan los
+	# builtins de Bash porque iniciar Git puede ser costoso en algunas plataformas.
 	if __git_eread "$__git_repo_path/HEAD" head; then
 		if [ "$head" == "ref: refs/heads/.invalid" ]; then
 			__git show-ref --exists "$ref"
@@ -170,9 +147,8 @@ __git_pseudoref_exists ()
 	[ -f "$__git_repo_path/$ref" ]
 }
 
-# Removes backslash escaping, single quotes and double quotes from a word,
-# stores the result in the variable $dequoted_word.
-# 1: The word to dequote.
+# Quita los escapes y las comillas simples y dobles del primer argumento. Guarda el
+# resultado en $dequoted_word.
 __git_dequote ()
 {
 	local rest="$1" len ch
@@ -234,35 +210,32 @@ __git_dequote ()
 	done
 }
 
-# The following function is based on code from:
+# La siguiente función se basa en este proyecto.
 #
-#   bash_completion - programmable completion functions for bash 3.2+
+# bash_completion ofrece autocompletado programable para Bash 3.2 y posteriores.
 #
 #   Copyright © 2006-2008, Ian Macdonald <ian@caliban.org>
 #             © 2009-2010, Bash Completion Maintainers
 #                     <bash-completion-devel@lists.alioth.debian.org>
 #
-#   This program is free software; you can redistribute it and/or modify
-#   it under the terms of the GNU General Public License as published by
-#   the Free Software Foundation; either version 2, or (at your option)
-#   any later version.
+# Este programa es software libre. Puedes redistribuirlo o modificarlo de acuerdo con la GNU
+# General Public License publicada por la Free Software Foundation, ya sea la versión 2 o
+# cualquier versión posterior que elijas.
 #
-#   This program is distributed in the hope that it will be useful,
-#   but WITHOUT ANY WARRANTY; without even the implied warranty of
-#   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-#   GNU General Public License for more details.
+# Este programa se distribuye con la esperanza de que sea útil, SIN GARANTÍA ALGUNA, incluso
+# sin la garantía implícita de COMERCIALIZACIÓN o IDONEIDAD PARA UN FIN PARTICULAR. Consulta
+# la GNU General Public License para más detalles.
 #
-#   You should have received a copy of the GNU General Public License
-#   along with this program; if not, see <http://www.gnu.org/licenses/>.
+# Debiste recibir una copia de la GNU General Public License junto con el programa. También
+# está disponible en <http://www.gnu.org/licenses/>.
 #
-#   The latest version of this software can be obtained here:
+# Sitio de distribución del proyecto:
 #
 #   http://bash-completion.alioth.debian.org/
 #
-#   RELEASE: 2.x
+# Versión 2.x.
 
-# This function can be used to access a tokenized list of words
-# on the command line:
+# La función da acceso a las palabras de la línea de comandos separadas en tokens.
 #
 #	__git_reassemble_comp_words_by_ref '=:'
 #	if test "${words_[cword_-1]}" = -w
@@ -270,46 +243,39 @@ __git_dequote ()
 #		...
 #	fi
 #
-# The argument should be a collection of characters from the list of
-# word completion separators (COMP_WORDBREAKS) to treat as ordinary
-# characters.
+# Pasa los caracteres de COMP_WORDBREAKS que deban tratarse como parte de la palabra.
 #
-# This is roughly equivalent to going back in time and setting
-# COMP_WORDBREAKS to exclude those characters.  The intent is to
-# make option types like --date=<type> and <rev>:<path> easy to
-# recognize by treating each shell word as a single token.
+# Reconstruye los tokens como si COMP_WORDBREAKS hubiera excluido esos caracteres desde el
+# principio. Así, opciones como --date=<type> y referencias como <rev>:<path> quedan en una
+# sola palabra.
 #
-# It is best not to set COMP_WORDBREAKS directly because the value is
-# shared with other completion scripts.  By the time the completion
-# function gets called, COMP_WORDS has already been populated so local
-# changes to COMP_WORDBREAKS have no effect.
+# Otros scripts comparten COMP_WORDBREAKS. Cuando se llama a esta función, la shell ya llenó
+# COMP_WORDS y cambiar los separadores en ese momento llega tarde.
 #
-# Output: words_, cword_, cur_.
+# Variables de salida: words_, cword_ y cur_.
 
 __git_reassemble_comp_words_by_ref()
 {
 	local exclude i j first
-	# Which word separators to exclude?
+	# Selecciona los separadores que se van a excluir.
 	exclude="${1//[^$COMP_WORDBREAKS]}"
 	cword_=$COMP_CWORD
 	if [ -z "$exclude" ]; then
 		words_=("${COMP_WORDS[@]}")
 		return
 	fi
-	# List of word completion separators has shrunk;
-	# re-assemble words to complete.
+	# Vuelve a unir las palabras con el nuevo conjunto de separadores.
 	for ((i=0, j=0; i < ${#COMP_WORDS[@]}; i++, j++)); do
-		# Append each nonempty word consisting of just
-		# word separator characters to the current word.
+		# Anexa a la palabra actual los tokens no vacíos formados solamente por separadores
+		# excluidos.
 		first=t
 		while
 			[ $i -gt 0 ] &&
 			[ -n "${COMP_WORDS[$i]}" ] &&
-			# word consists of excluded word separators
+			# Este token contiene únicamente separadores excluidos.
 			[ "${COMP_WORDS[$i]//[^$exclude]}" = "${COMP_WORDS[$i]}" ]
 		do
-			# Attach to the previous token,
-			# unless the previous token is the command name.
+			# Únelo al token anterior, excepto cuando ese token sea el nombre del comando.
 			if [ $j -ge 2 ] && [ -n "$first" ]; then
 				((j--))
 			fi
@@ -321,7 +287,7 @@ __git_reassemble_comp_words_by_ref()
 			if (($i < ${#COMP_WORDS[@]} - 1)); then
 				((i++))
 			else
-				# Done.
+				# Ya se reconstruyó la línea.
 				return
 			fi
 		done
@@ -362,13 +328,8 @@ _get_comp_words_by_ref ()
 }
 fi
 
-# Fills the COMPREPLY array with prefiltered words without any additional
-# processing.
-# Callers must take care of providing only words that match the current word
-# to be completed and adding any prefix and/or suffix (trailing space!), if
-# necessary.
-# 1: List of newline-separated matching completion words, complete with
-#    prefix and suffix.
+# Carga COMPREPLY con las coincidencias recibidas, una por línea. Quien llama filtra la
+# palabra actual y agrega el prefijo o sufijo necesario, incluido el espacio final.
 __gitcomp_direct ()
 {
 	local IFS=$'\n'
@@ -376,12 +337,8 @@ __gitcomp_direct ()
 	COMPREPLY=($1)
 }
 
-# Similar to __gitcomp_direct, but appends to COMPREPLY instead.
-# Callers must take care of providing only words that match the current word
-# to be completed and adding any prefix and/or suffix (trailing space!), if
-# necessary.
-# 1: List of newline-separated matching completion words, complete with
-#    prefix and suffix.
+# Agrega las coincidencias a COMPREPLY. Igual que en __gitcomp_direct, quien llama entrega
+# una por línea, ya filtrada y con su prefijo y sufijo.
 __gitcomp_direct_append ()
 {
 	local IFS=$'\n'
@@ -405,13 +362,8 @@ __gitcompadd ()
 	__gitcompappend "$@"
 }
 
-# Generates completion reply, appending a space to possible completion words,
-# if necessary.
-# It accepts 1 to 4 arguments:
-# 1: List of possible completion words.
-# 2: A prefix to be added to each possible completion word (optional).
-# 3: Generate possible completion matches for this word (optional).
-# 4: A suffix to be appended to each possible completion word (optional).
+# Genera sugerencias y agrega un espacio final cuando corresponde. Recibe la lista de
+# palabras y, opcionalmente, un prefijo, la palabra que se va a completar y un sufijo.
 __gitcomp ()
 {
 	local cur_="${3-$cur}"
@@ -458,26 +410,22 @@ __gitcomp ()
 	esac
 }
 
-# Clear the variables caching builtins' options when (re-)sourcing
-# the completion script.
+# Limpia la caché de opciones de los builtins al volver a cargar el script.
 if [[ -n ${ZSH_VERSION-} ]]; then
 	unset ${(M)${(k)parameters[@]}:#__gitcomp_builtin_*} 2>/dev/null
 else
 	unset $(compgen -v __gitcomp_builtin_)
 fi
 
-# This function is equivalent to
+# La función ejecuta el equivalente de esta asignación.
 #
 #    ___git_resolved_builtins=$(git xxx --git-completion-helper)
 #
-# except that the result of the execution is cached.
+# El resultado se guarda en caché para las llamadas siguientes.
 #
-# Accept 1-3 arguments:
-# 1: the git command to execute, this is also the cache key
-#    (use "_" when the command contains spaces, e.g. "remote add"
-#    becomes "remote_add")
-# 2: extra options to be added on top (e.g. negative forms)
-# 3: options to be excluded
+# El primer argumento es el comando y sirve de clave de caché. Sustituye los espacios por
+# "_", como en "remote_add". El segundo argumento agrega opciones (incluso formas negativas)
+# y el tercero excluye opciones.
 __git_resolve_builtins ()
 {
 	local cmd="$1"
@@ -495,8 +443,7 @@ __git_resolve_builtins ()
 		else
 			completion_helper="--git-completion-helper"
 		fi
-		# leading and trailing spaces are significant to make
-		# option removal work correctly.
+		# Los espacios inicial y final permiten quitar una opción completa de la lista.
 		options=" $incl $(__git ${cmd/_/ } $completion_helper) " || return
 
 		for i in $excl; do
@@ -508,16 +455,13 @@ __git_resolve_builtins ()
 	___git_resolved_builtins="$options"
 }
 
-# This function is equivalent to
+# La función equivale a esta llamada.
 #
 #    __gitcomp "$(git xxx --git-completion-helper) ..."
 #
-# except that the output is cached. Accept 1-3 arguments:
-# 1: the git command to execute, this is also the cache key
-#    (use "_" when the command contains spaces, e.g. "remote add"
-#    becomes "remote_add")
-# 2: extra options to be added on top (e.g. negative forms)
-# 3: options to be excluded
+# Guarda el resultado en caché. Recibe el comando como clave (usa "remote_add" para "remote
+# add"), las opciones adicionales y las que se van a excluir. Solo el comando es
+# obligatorio.
 __gitcomp_builtin ()
 {
 	__git_resolve_builtins "$1" "$2" "$3"
@@ -525,76 +469,58 @@ __gitcomp_builtin ()
 	__gitcomp "$___git_resolved_builtins"
 }
 
-# Variation of __gitcomp_nl () that appends to the existing list of
-# completion candidates, COMPREPLY.
+# Variante de __gitcomp_nl que agrega coincidencias al contenido actual de COMPREPLY.
 __gitcomp_nl_append ()
 {
 	local IFS=$'\n'
 	__gitcompappend "$1" "${2-}" "${3-$cur}" "${4- }"
 }
 
-# Generates completion reply from newline-separated possible completion words
-# by appending a space to all of them.
-# It accepts 1 to 4 arguments:
-# 1: List of possible completion words, separated by a single newline.
-# 2: A prefix to be added to each possible completion word (optional).
-# 3: Generate possible completion matches for this word (optional).
-# 4: A suffix to be appended to each possible completion word instead of
-#    the default space (optional).  If specified but empty, nothing is
-#    appended.
+# Recibe sugerencias separadas por saltos de línea y agrega un espacio al final de cada
+# coincidencia. Los argumentos opcionales son el prefijo, la palabra que se va a completar y
+# el sufijo. Un sufijo vacío elimina el espacio final.
 __gitcomp_nl ()
 {
 	COMPREPLY=()
 	__gitcomp_nl_append "$@"
 }
 
-# Fills the COMPREPLY array with prefiltered paths without any additional
-# processing.
-# Callers must take care of providing only paths that match the current path
-# to be completed and adding any prefix path components, if necessary.
-# 1: List of newline-separated matching paths, complete with all prefix
-#    path components.
+# Carga COMPREPLY con rutas ya filtradas, una por línea. Quien llama proporciona solo las
+# coincidencias e incluye los componentes de ruta que deban precederlas.
 __gitcomp_file_direct ()
 {
 	local IFS=$'\n'
 
 	COMPREPLY=($1)
 
-	# use a hack to enable file mode in bash < 4
+	# Activa el modo de archivos en las versiones de Bash anteriores a la 4.
 	compopt -o filenames +o nospace 2>/dev/null ||
 	compgen -f /non-existing-dir/ >/dev/null ||
 	true
 }
 
-# Generates completion reply with compgen from newline-separated possible
-# completion filenames.
-# It accepts 1 to 3 arguments:
-# 1: List of possible completion filenames, separated by a single newline.
-# 2: A directory prefix to be added to each possible completion filename
-#    (optional).
-# 3: Generate possible completion matches for this word (optional).
+# Usa compgen para completar nombres de archivo. Recibe la lista de nombres (uno por línea),
+# un prefijo de directorio opcional y, si se especifica, la palabra que se va a completar.
 __gitcomp_file ()
 {
 	local IFS=$'\n'
 
-	# XXX does not work when the directory prefix contains a tilde,
-	# since tilde expansion is not applied.
-	# This means that COMPREPLY will be empty and Bash default
-	# completion will be used.
+	# La tilde en el prefijo de directorio no se expande aquí. En ese caso COMPREPLY queda
+	# vacío y Bash usa su autocompletado predeterminado.
 	__gitcompadd "$1" "${2-}" "${3-$cur}" ""
 
-	# use a hack to enable file mode in bash < 4
+	# Activa el modo de archivos en Bash anterior a la versión 4.
 	compopt -o filenames +o nospace 2>/dev/null ||
 	compgen -f /non-existing-dir/ >/dev/null ||
 	true
 }
 
-# Find the current subcommand for commands that follow the syntax:
+# Busca el subcomando actual para esta sintaxis.
 #
 #    git <command> <subcommand>
 #
-# 1: List of possible subcommands.
-# 2: Optional subcommand to return when none is found.
+# El primer argumento indica los subcomandos válidos. El segundo, opcional, define qué
+# devolver si no hay coincidencias.
 __git_find_subcommand ()
 {
 	local subcommand subcommands="$1" default_subcommand="$2"
@@ -609,30 +535,24 @@ __git_find_subcommand ()
 	echo $default_subcommand
 }
 
-# Execute 'git ls-files', unless the --committable option is specified, in
-# which case it runs 'git diff-index' to find out the files that can be
-# committed.  It return paths relative to the directory specified in the first
-# argument, and using the options specified in the second argument.
+# Ejecuta git ls-files con las opciones del segundo argumento y devuelve rutas relativas al
+# directorio del primero. Con --committable usa git diff-index para identificar lo que se
+# puede incluir en un commit.
 __git_ls_files_helper ()
 {
 	if [ "$2" = "--committable" ]; then
 		__git -C "$1" -c core.quotePath=false diff-index \
 			--name-only --relative HEAD -- "${3//\\/\\\\}*"
 	else
-		# NOTE: $2 is not quoted in order to support multiple options
+		# $2 se expande sin comillas para admitir varias opciones.
 		__git -C "$1" -c core.quotePath=false ls-files \
 			--exclude-standard $2 -- "${3//\\/\\\\}*"
 	fi
 }
 
 
-# __git_index_files accepts 1 or 2 arguments:
-# 1: Options to pass to ls-files (required).
-# 2: A directory path (optional).
-#    If provided, only files within the specified directory are listed.
-#    Sub directories are never recursed.  Path must have a trailing
-#    slash.
-# 3: List only paths matching this path component (optional).
+# __git_index_files recibe las opciones para ls-files, un directorio opcional terminado en
+# "/" y un componente de ruta opcional para filtrar. Solo lista el nivel indicado.
 __git_index_files ()
 {
 	local root="$2" match="$3"
@@ -644,52 +564,45 @@ __git_index_files ()
 	END {
 		for (p in paths) {
 			if (substr(p, 1, 1) != "\"") {
-				# No special characters, easy!
+				# La ruta no contiene caracteres especiales.
 				print pfx p
 				continue
 			}
 
-			# The path is quoted.
+			# La ruta viene entre comillas.
 			p = dequote(p)
 			if (p == "")
 				continue
 
-			# Even when a directory name itself does not contain
-			# any special characters, it will still be quoted if
-			# any of its (stripped) trailing path components do.
-			# Because of this we may have seen the same directory
-			# both quoted and unquoted.
+			# Un componente posterior puede hacer que Git entrecomille también el directorio. Tras
+			# quitar ese componente, el mismo directorio puede aparecer con comillas y sin ellas.
 			if (p in paths)
-				# We have seen the same directory unquoted,
-				# skip it.
+				# El directorio ya apareció sin comillas.
 				continue
 			else
 				print pfx p
 		}
 	}
 	function dequote(p,    bs_idx, out, esc, esc_idx, dec) {
-		# Skip opening double quote.
+		# Omite la comilla doble inicial.
 		p = substr(p, 2)
 
-		# Interpret backslash escape sequences.
+		# Interpreta las secuencias de escape.
 		while ((bs_idx = index(p, "\\")) != 0) {
 			out = out substr(p, 1, bs_idx - 1)
 			esc = substr(p, bs_idx + 1, 1)
 			p = substr(p, bs_idx + 2)
 
 			if ((esc_idx = index("abtvfr\"\\", esc)) != 0) {
-				# C-style one-character escape sequence.
+				# Escape de un carácter al estilo de C.
 				out = out substr("\a\b\t\v\f\r\"\\",
 						 esc_idx, 1)
 			} else if (esc == "n") {
-				# Uh-oh, a newline character.
-				# We cannot reliably put a pathname
-				# containing a newline into COMPREPLY,
-				# and the newline would create a mess.
-				# Skip this path.
+				# COMPREPLY separa las entradas por línea. Omite las rutas que contienen un salto de
+				# línea.
 				return ""
 			} else {
-				# Must be a \nnn octal value, then.
+				# Los dígitos restantes representan un valor octal de la forma \nnn.
 				dec = esc             * 64 + \
 				      substr(p, 1, 1) * 8  + \
 				      substr(p, 2, 1)
@@ -697,9 +610,8 @@ __git_index_files ()
 				p = substr(p, 3)
 			}
 		}
-		# Drop closing double quote, if there is one.
-		# (There is not any if this is a directory, as it was
-		# already stripped with the trailing path components.)
+		# Quita la comilla doble final si existe. En un directorio ya pudo eliminarse junto con
+		# los componentes posteriores.
 		if (substr(p, length(p), 1) == "\"")
 			out = out substr(p, 1, length(p) - 1)
 		else
@@ -709,10 +621,9 @@ __git_index_files ()
 	}'
 }
 
-# __git_complete_index_file requires 1 argument:
-# 1: the options to pass to ls-file
+# __git_complete_index_file recibe las opciones que se pasan a ls-files.
 #
-# The exception is --committable, which finds the files appropriate commit.
+# La opción --committable busca las rutas que se pueden incluir en un commit.
 __git_complete_index_file ()
 {
 	local dequoted_word pfx="" cur_
@@ -731,11 +642,8 @@ __git_complete_index_file ()
 	__gitcomp_file_direct "$(__git_index_files "$1" "$pfx" "$cur_")"
 }
 
-# Lists branches from the local repository.
-# 1: A prefix to be added to each listed branch (optional).
-# 2: List only branches matching this word (optional; list all branches if
-#    unset or empty).
-# 3: A suffix to be appended to each listed branch (optional).
+# Lista ramas locales. Acepta prefijo, texto que se desea completar y sufijo, todos
+# opcionales. Si el texto está vacío, lista todas.
 __git_heads ()
 {
 	local pfx="${1-}" cur_="${2-}" sfx="${3-}"
@@ -745,11 +653,8 @@ __git_heads ()
 			"refs/heads/$cur_*" "refs/heads/$cur_*/**"
 }
 
-# Lists branches from remote repositories.
-# 1: A prefix to be added to each listed branch (optional).
-# 2: List only branches matching this word (optional; list all branches if
-#    unset or empty).
-# 3: A suffix to be appended to each listed branch (optional).
+# Lista ramas remotas. Acepta prefijo, texto que se desea completar y sufijo, todos
+# opcionales. Si el texto está vacío, lista todas.
 __git_remote_heads ()
 {
 	local pfx="${1-}" cur_="${2-}" sfx="${3-}"
@@ -759,8 +664,7 @@ __git_remote_heads ()
 			"refs/remotes/$cur_*" "refs/remotes/$cur_*/**"
 }
 
-# Lists tags from the local repository.
-# Accepts the same positional parameters as __git_heads() above.
+# Lista los tags locales con los mismos argumentos que __git_heads().
 __git_tags ()
 {
 	local pfx="${1-}" cur_="${2-}" sfx="${3-}"
@@ -770,20 +674,15 @@ __git_tags ()
 			"refs/tags/$cur_*" "refs/tags/$cur_*/**"
 }
 
-# List unique branches from refs/remotes used for 'git checkout' and 'git
-# switch' tracking DWIMery.
-# 1: A prefix to be added to each listed branch (optional)
-# 2: List only branches matching this word (optional; list all branches if
-#    unset or empty).
-# 3: A suffix to be appended to each listed branch (optional).
+# Lista las ramas de refs/remotes cuyo nombre es único para que git checkout y git switch
+# infieran el upstream. Acepta prefijo, texto de búsqueda y sufijo opcionales.
 __git_dwim_remote_heads ()
 {
 	local pfx="${1-}" cur_="${2-}" sfx="${3-}"
-	local fer_pfx="${pfx//\%/%%}" # "escape" for-each-ref format specifiers
+	local fer_pfx="${pfx//\%/%%}" # escapa los especificadores de formato de for-each-ref
 
-	# employ the heuristic used by git checkout and git switch
-	# Try to find a remote branch that cur_es the completion word
-	# but only output if the branch name is unique
+	# Usa la misma heurística que git checkout y git switch: sugiere el nombre de la rama
+	# remota solo si es único.
 	__git for-each-ref --format="$fer_pfx%(refname:strip=3)$sfx" \
 		--sort="refname:strip=3" \
 		${GIT_COMPLETION_IGNORE_CASE+--ignore-case} \
@@ -791,19 +690,11 @@ __git_dwim_remote_heads ()
 	uniq -u
 }
 
-# Lists refs from the local (by default) or from a remote repository.
-# It accepts 0, 1 or 2 arguments:
-# 1: The remote to list refs from (optional; ignored, if set but empty).
-#    Can be the name of a configured remote, a path, or a URL.
-# 2: In addition to local refs, list unique branches from refs/remotes/ for
-#    'git checkout's tracking DWIMery (optional; ignored, if set but empty).
-# 3: A prefix to be added to each listed ref (optional).
-# 4: List only refs matching this word (optional; list all refs if unset or
-#    empty).
-# 5: A suffix to be appended to each listed ref (optional; ignored, if set
-#    but empty).
+# Lista refs del repositorio local o del remote indicado. Acepta el remote (nombre, ruta o
+# URL), la opción DWIM para ramas remotas únicas, un prefijo, el texto que se va a completar
+# y un sufijo. Sin texto de búsqueda lista todas las refs.
 #
-# Use __git_complete_refs() instead.
+# Usa __git_complete_refs().
 __git_refs ()
 {
 	local i hash dir track="${2-}"
@@ -812,7 +703,7 @@ __git_refs ()
 	local pfx="${3-}" cur_="${4-$cur}" sfx="${5-}"
 	local match="${4-}"
 	local umatch="${4-}"
-	local fer_pfx="${pfx//\%/%%}" # "escape" for-each-ref format specifiers
+	local fer_pfx="${pfx//\%/%%}" # escapa los especificadores de formato de for-each-ref
 
 	__git_find_repo_path
 	dir="$__git_repo_path"
@@ -823,8 +714,7 @@ __git_refs ()
 		fi
 	else
 		if __git_is_configured_remote "$remote"; then
-			# configured remote takes precedence over a
-			# local directory with the same name
+			# El remote configurado tiene prioridad sobre un directorio local con el mismo nombre.
 			list_refs_from=remote
 		elif [ -d "$remote/.git" ]; then
 			dir="$remote/.git"
@@ -837,7 +727,7 @@ __git_refs ()
 
 	if test "${GIT_COMPLETION_IGNORE_CASE:+1}" = "1"
 	then
-		# uppercase with tr instead of ${match,^^} for bash 3.2 compatibility
+		# Usa tr para convertir a mayúsculas. Bash 3.2 no admite ${match,^^}.
 		umatch=$(echo "$match" | tr a-z A-Z 2>/dev/null || echo "$match")
 	fi
 
@@ -910,7 +800,7 @@ __git_refs ()
 				case "$i" in
 				*^{})	;;
 				refs/*)	echo "$pfx${i#refs/*/}$sfx" ;;
-				*)	echo "$pfx$i$sfx" ;;  # symbolic refs
+				*)	echo "$pfx$i$sfx" ;;  # refs simbólicas
 				esac
 			done
 		fi
@@ -918,21 +808,16 @@ __git_refs ()
 	esac
 }
 
-# Completes refs, short and long, local and remote, symbolic and pseudo.
+# Completa refs locales y remotas, cortas o completas, incluidas las simbólicas y las
+# pseudorefs.
 #
-# Usage: __git_complete_refs [<option>]...
-# --remote=<remote>: The remote to list refs from, can be the name of a
-#                    configured remote, a path, or a URL.
-# --dwim: List unique remote branches for 'git switch's tracking DWIMery.
-# --pfx=<prefix>: A prefix to be added to each ref.
-# --cur=<word>: The current ref to be completed.  Defaults to the current
-#               word to be completed.
-# --sfx=<suffix>: A suffix to be appended to each ref instead of the default
-#                 space.
-# --mode=<mode>: What set of refs to complete, one of 'refs' (the default) to
-#                complete all refs, 'heads' to complete only branches, or
-#                'remote-heads' to complete only remote branches. Note that
-#                --remote is only compatible with --mode=refs.
+# Uso de __git_complete_refs [<option>]...
+#     --remote=<remote>  Nombre de un remote, ruta o URL. Requiere --mode=refs.
+#     --dwim             Incluye ramas remotas únicas para git switch.
+#     --pfx=<prefix>     Agrega el prefijo a cada ref.
+#     --cur=<word>       Completa este texto. Por defecto usa la palabra actual.
+#     --sfx=<suffix>     Sustituye el espacio final por este sufijo.
+#     --mode=<mode>      refs lista todas las refs (valor predeterminado), heads solo las ramas y remote-heads solo las ramas remotas.
 __git_complete_refs ()
 {
 	local remote= dwim= pfx= cur_="$cur" sfx=" " mode="refs"
@@ -941,7 +826,7 @@ __git_complete_refs ()
 		case "$1" in
 		--remote=*)	remote="${1##--remote=}" ;;
 		--dwim)		dwim="yes" ;;
-		# --track is an old spelling of --dwim
+		# --track es el nombre anterior de --dwim.
 		--track)	dwim="yes" ;;
 		--pfx=*)	pfx="${1##--pfx=}" ;;
 		--cur=*)	cur_="${1##--cur=}" ;;
@@ -952,7 +837,7 @@ __git_complete_refs ()
 		shift
 	done
 
-	# complete references based on the specified mode
+	# Completa las refs según el modo seleccionado.
 	case "$mode" in
 		refs)
 			__gitcomp_direct "$(__git_refs "$remote" "" "$pfx" "$cur_" "$sfx")" ;;
@@ -964,14 +849,14 @@ __git_complete_refs ()
 			return 1 ;;
 	esac
 
-	# Append DWIM remote branch names if requested
+	# Agrega las ramas remotas inferidas si se solicitó DWIM.
 	if [ "$dwim" = "yes" ]; then
 		__gitcomp_direct_append "$(__git_dwim_remote_heads "$pfx" "$cur_" "$sfx")"
 	fi
 }
 
-# __git_refs2 requires 1 argument (to pass to __git_refs)
-# Deprecated: use __git_complete_fetch_refspecs() instead.
+# __git_refs2 pasa su argumento a __git_refs. Esta función está obsoleta. Usa
+# __git_complete_fetch_refspecs().
 __git_refs2 ()
 {
 	local i
@@ -980,13 +865,8 @@ __git_refs2 ()
 	done
 }
 
-# Completes refspecs for fetching from a remote repository.
-# 1: The remote repository.
-# 2: A prefix to be added to each listed refspec (optional).
-# 3: The ref to be completed as a refspec instead of the current word to be
-#    completed (optional)
-# 4: A suffix to be appended to each listed refspec instead of the default
-#    space (optional).
+# Completa refspecs de fetch. Recibe el remote y, de forma opcional, un prefijo, la ref que
+# se va a completar y un sufijo que sustituye el espacio final.
 __git_complete_fetch_refspecs ()
 {
 	local i remote="$1" pfx="${2-}" cur_="${3-$cur}" sfx="${4- }"
@@ -998,7 +878,7 @@ __git_complete_fetch_refspecs ()
 		)"
 }
 
-# __git_refs_remotes requires 1 argument (to pass to ls-remote)
+# __git_refs_remotes recibe el argumento que se pasa a ls-remote.
 __git_refs_remotes ()
 {
 	local i hash
@@ -1015,7 +895,7 @@ __git_remotes ()
 	__git remote
 }
 
-# Returns true if $1 matches the name of a configured remote, false otherwise.
+# Devuelve éxito si $1 coincide con el nombre de un remote configurado.
 __git_is_configured_remote ()
 {
 	local remote
@@ -1040,11 +920,8 @@ __git_list_merge_strategies ()
 }
 
 __git_merge_strategies=
-# 'git merge -s help' (and thus detection of the merge strategy
-# list) fails, unfortunately, if run outside of any git working
-# tree.  __git_merge_strategies is set to the empty string in
-# that case, and the detection will be repeated the next time it
-# is needed.
+# Fuera de un working tree, 'git merge -s help' no puede listar las estrategias de merge.
+# Deja __git_merge_strategies vacío para volver a consultarlas cuando se necesiten.
 __git_compute_merge_strategies ()
 {
 	test -n "$__git_merge_strategies" ||
@@ -1225,8 +1102,8 @@ __git_compute_all_commands ()
 	__git_all_commands=$(__git --list-cmds=main,others,alias,nohelpers)
 }
 
-# Lists all set config variables starting with the given section prefix,
-# with the prefix removed.
+# Lista las variables configuradas en la sección indicada y quita el prefijo de sección de
+# cada resultado.
 __git_get_config_variables ()
 {
 	local section="$1" i IFS=$'\n'
@@ -1240,14 +1117,14 @@ __git_pretty_aliases ()
 	__git_get_config_variables "pretty"
 }
 
-# __git_aliased_command requires 1 argument
+# __git_aliased_command recibe un argumento.
 __git_aliased_command ()
 {
 	local cur=$1 last list= word cmdline
 
 	while [[ -n "$cur" ]]; do
 		if [[ "$list" == *" $cur "* ]]; then
-			# loop detected
+			# Se detectó un ciclo entre alias.
 			return
 		fi
 
@@ -1283,11 +1160,10 @@ __git_aliased_command ()
 	fi
 }
 
-# Check whether one of the given words is present on the command line,
-# and print the first word found.
+# Busca las palabras indicadas en la línea de comandos e imprime la primera que encuentre.
 #
-# Usage: __git_find_on_cmdline [<option>]... "<wordlist>"
-# --show-idx: Optionally show the index of the found word in the $words array.
+# Uso: __git_find_on_cmdline [<option>]... "<wordlist>". Con --show-idx también imprime el
+# índice de la coincidencia en el arreglo $words.
 __git_find_on_cmdline ()
 {
 	local word c="$__git_cmd_idx" show_idx
@@ -1316,12 +1192,11 @@ __git_find_on_cmdline ()
 	done
 }
 
-# Similar to __git_find_on_cmdline, except that it loops backwards and thus
-# prints the *last* word found. Useful for finding which of two options that
-# supersede each other came last, such as "--guess" and "--no-guess".
+# Recorre la línea en sentido inverso e imprime la última coincidencia. Sirve para saber qué
+# opción tiene prioridad cuando se combinan --guess y --no-guess.
 #
-# Usage: __git_find_last_on_cmdline [<option>]... "<wordlist>"
-# --show-idx: Optionally show the index of the found word in the $words array.
+# Uso: __git_find_last_on_cmdline [<option>]... "<wordlist>". Con --show-idx también imprime
+# el índice en $words.
 __git_find_last_on_cmdline ()
 {
 	local word c=$cword show_idx
@@ -1350,20 +1225,17 @@ __git_find_last_on_cmdline ()
 	done
 }
 
-# Echo the value of an option set on the command line or config
+# Imprime el valor de una opción definida en la línea de comandos o en la configuración.
 #
-# $1: short option name
-# $2: long option name including =
-# $3: list of possible values
-# $4: config string (optional)
+# $1 es la forma corta, $2 la forma larga con "=", $3 la lista de valores posibles y $4 la
+# variable de configuración opcional.
 #
-# example:
-# result="$(__git_get_option_value "-d" "--do-something=" \
-#     "yes no" "core.doSomething")"
+# Ejemplo:
+#     result="$(__git_get_option_value "-d" "--do-something=" "yes no" "core.doSomething")"
 #
-# result is then either empty (no option set) or "yes" or "no"
+# En el ejemplo, result queda vacío si no hay valor o contiene "yes" o "no".
 #
-# __git_get_option_value requires 3 arguments
+# __git_get_option_value requiere tres argumentos.
 __git_get_option_value ()
 {
 	local c short_opt long_opt val
@@ -1406,32 +1278,25 @@ __git_has_doubledash ()
 	return 1
 }
 
-# Try to count non option arguments passed on the command line for the
-# specified git command.
-# When options are used, it is necessary to use the special -- option to
-# tell the implementation were non option arguments begin.
-# XXX this can not be improved, since options can appear everywhere, as
-# an example:
-#	git mv x -n y
+# Cuenta los argumentos del comando indicado que no son opciones. Usa -- para marcar dónde
+# empiezan. Las opciones pueden aparecer incluso entre dos rutas, como en 'git mv x -n y'.
 #
-# __git_count_arguments requires 1 argument: the git command executed.
+# El argumento de __git_count_arguments es el comando de Git que se ejecuta.
 __git_count_arguments ()
 {
 	local word i c=0
 
-	# Skip "git" (first argument)
+	# Omite "git", el primer argumento.
 	for ((i=$__git_cmd_idx; i < ${#words[@]}; i++)); do
 		word="${words[i]}"
 
 		case "$word" in
 			--)
-				# Good; we can assume that the following are only non
-				# option arguments.
+				# Después de -- solo quedan argumentos posicionales.
 				((c = 0))
 				;;
 			"$1")
-				# Skip the specified git command and discard git
-				# main options
+				# Omite el comando indicado y las opciones globales de Git.
 				((c = 0))
 				;;
 			?*)
@@ -1538,20 +1403,18 @@ _git_bisect ()
 
 	__git_find_repo_path
 
-	# If a bisection is in progress get the terms being used.
+	# Si hay un bisect en curso, consulta los términos que usa.
 	local term_bad term_good
 	if [ -f "$__git_repo_path"/BISECT_TERMS ]; then
 		term_bad=$(__git bisect terms --term-bad)
 		term_good=$(__git bisect terms --term-good)
 	fi
 
-	# We will complete any custom terms, but still always complete the
-	# more usual bad/new/good/old because git bisect gives a good error
-	# message if these are given when not in use, and that's better than
-	# silent refusal to complete if the user is confused.
+	# Incluye los términos personalizados y también bad, new, good y old. Si uno de los
+	# términos habituales no aplica, git bisect explica el motivo al ejecutarse.
 	#
-	# We want to recognize 'view' but not complete it, because it overlaps
-	# with 'visualize' too much and is just an alias for it.
+	# Reconoce el alias view, pero sugiere visualize para evitar dos coincidencias
+	# equivalentes.
 	#
 	local completable_subcommands="start bad new $term_bad good old $term_good terms skip reset visualize replay log run help"
 	local all_subcommands="$completable_subcommands view"
@@ -1638,7 +1501,7 @@ _git_bundle ()
 		__gitcomp "create list-heads verify unbundle"
 		;;
 	$((__git_cmd_idx+2)))
-		# looking for a file
+		# Se está completando un archivo.
 		;;
 	*)
 		case "$cmd" in
@@ -1650,18 +1513,14 @@ _git_bundle ()
 	esac
 }
 
-# Helper function to decide whether or not we should enable DWIM logic for
-# git-switch and git-checkout.
+# Determina si git switch y git checkout deben sugerir ramas remotas mediante DWIM.
 #
-# To decide between the following rules in decreasing priority order:
-# - the last provided of "--guess" or "--no-guess" explicitly enable or
-#   disable completion of DWIM logic respectively.
-# - If checkout.guess is false, disable completion of DWIM logic.
-# - If the --no-track option is provided, take this as a hint to disable the
-#   DWIM completion logic
-# - If GIT_COMPLETION_CHECKOUT_NO_GUESS is set, disable the DWIM completion
-#   logic, as requested by the user.
-# - Enable DWIM logic otherwise.
+# Se aplica la primera regla que corresponda:
+#     1. La última opción --guess o --no-guess activa o desactiva DWIM.
+#     2. checkout.guess=false lo desactiva.
+#     3. --no-track indica que se debe desactivar.
+#     4. GIT_COMPLETION_CHECKOUT_NO_GUESS lo desactiva.
+#     5. En cualquier otro caso se activa.
 #
 __git_checkout_default_dwim_mode ()
 {
@@ -1671,19 +1530,17 @@ __git_checkout_default_dwim_mode ()
 		dwim_opt=""
 	fi
 
-	# --no-track disables DWIM, but with lower priority than
-	# --guess/--no-guess/checkout.guess
+	# --no-track desactiva DWIM, con menor prioridad que --guess, --no-guess y checkout.guess.
 	if [ -n "$(__git_find_on_cmdline "--no-track")" ]; then
 		dwim_opt=""
 	fi
 
-	# checkout.guess = false disables DWIM, but with lower priority than
-	# --guess/--no-guess
+	# checkout.guess=false desactiva DWIM si la línea no especifica --guess o --no-guess.
 	if [ "$(__git config --type=bool checkout.guess)" = "false" ]; then
 		dwim_opt=""
 	fi
 
-	# Find the last provided --guess or --no-guess
+	# Busca la última aparición de --guess o --no-guess.
 	last_option="$(__git_find_last_on_cmdline "--guess --no-guess")"
 	case "$last_option" in
 		--guess)
@@ -1705,11 +1562,8 @@ _git_checkout ()
 
 	case "$prev" in
 	-b|-B|--orphan)
-		# Complete local branches (and DWIM branch
-		# remote branch names) for an option argument
-		# specifying a new branch name. This is for
-		# convenience, assuming new branches are
-		# possibly based on pre-existing branch names.
+		# Sugiere ramas locales y nombres remotos inferidos con DWIM para el nombre de una rama
+		# nueva. Así puedes tomar como base el nombre de una rama existente.
 		__git_complete_refs $dwim_opt --mode="heads"
 		return
 		;;
@@ -1725,12 +1579,9 @@ _git_checkout ()
 		__gitcomp_builtin checkout
 		;;
 	*)
-		# At this point, we've already handled special completion for
-		# the arguments to -b/-B, and --orphan. There are 3 main
-		# things left we can possibly complete:
-		# 1) a start-point for -b/-B, -d/--detach, or --orphan
-		# 2) a remote head, for --track
-		# 3) an arbitrary reference, possibly including DWIM names
+		# Ya se procesaron los argumentos de -b, -B y --orphan. Falta completar el punto de
+		# partida de -b/-B, -d/--detach o --orphan, la rama remota de --track o cualquier otra
+		# ref, incluidas las inferidas con DWIM.
 		#
 
 		if [ -n "$(__git_find_on_cmdline "-b -B -d --detach --orphan")" ]; then
@@ -1777,7 +1628,7 @@ _git_clean ()
 		;;
 	esac
 
-	# XXX should we check for -x option ?
+	# Pendiente: revisar si también importa la opción -x.
 	__git_complete_index_file "--others --directory"
 }
 
@@ -1845,7 +1696,7 @@ _git_commit ()
 	if __git rev-parse --verify --quiet HEAD >/dev/null; then
 		__git_complete_index_file "--committable"
 	else
-		# This is the first commit
+		# Es el primer commit.
 		__git_complete_index_file "--cached"
 	fi
 }
@@ -1871,7 +1722,7 @@ __git_color_moved_ws_opts="no ignore-space-at-eol ignore-space-change
 
 __git_ws_error_highlight_opts="context old new all default"
 
-# Options for the diff machinery (diff, log, show, stash, range-diff, ...)
+# Opciones del motor de diff que usan diff, log, show, stash y range-diff, entre otros.
 __git_diff_common_options="--stat --numstat --shortstat --summary
 			--patch-with-stat --name-only --name-status --color
 			--no-color --color-words --no-renames --check
@@ -1903,7 +1754,7 @@ __git_diff_common_options="--stat --numstat --shortstat --summary
 			--pickaxe-all --pickaxe-regex --patch-with-raw
 "
 
-# Options for diff/difftool
+# Opciones de diff y difftool.
 __git_diff_difftool_options="--cached --staged
 			--base --ours --theirs --no-index --merge-base
 			--ita-invisible-in-index --ita-visible-in-index
@@ -2026,26 +1877,19 @@ _git_gitk ()
 	__gitk_main
 }
 
-# Lists matching symbol names from a tag (as in ctags) file.
-# 1: List symbol names matching this word.
-# 2: The tag file to list symbol names from.
-# 3: A prefix to be added to each listed symbol name (optional).
-# 4: A suffix to be appended to each listed symbol name (optional).
+# Lista los símbolos de un archivo de tags de ctags que coinciden con el texto indicado. Los
+# argumentos son el texto, el archivo y, opcionalmente, un prefijo y un sufijo.
 __git_match_ctag () {
 	awk -v pfx="${3-}" -v sfx="${4-}" "
 		/^${1//\//\\/}/ { print pfx \$1 sfx }
 		" "$2"
 }
 
-# Complete symbol names from a tag file.
-# Usage: __git_complete_symbol [<option>]...
-# --tags=<file>: The tag file to list symbol names from instead of the
-#                default "tags".
-# --pfx=<prefix>: A prefix to be added to each symbol name.
-# --cur=<word>: The current symbol name to be completed.  Defaults to
-#               the current word to be completed.
-# --sfx=<suffix>: A suffix to be appended to each symbol name instead
-#                 of the default space.
+# Completa símbolos de un archivo de tags. Uso: __git_complete_symbol [<option>]...
+#     --tags=<file>      Usa este archivo en lugar de "tags".
+#     --pfx=<prefix>     Antepone un prefijo a cada símbolo.
+#     --cur=<word>       Completa este símbolo. Por defecto usa la palabra actual.
+#     --sfx=<suffix>     Sustituye el espacio final por este sufijo.
 __git_complete_symbol () {
 	local tags=tags pfx="" cur_="${cur-}" sfx=" "
 
@@ -2126,8 +1970,8 @@ _git_ls_files ()
 		;;
 	esac
 
-	# XXX ignore options like --modified and always suggest all cached
-	# files.
+	# Por ahora se ignoran opciones como --modified y se sugieren todos los archivos del
+	# índice.
 	__git_complete_index_file "--cached"
 }
 
@@ -2154,7 +1998,7 @@ _git_ls_tree ()
 	__git_complete_file
 }
 
-# Options that go well for log, shortlog and gitk
+# Opciones compartidas por log, shortlog y gitk.
 __git_log_common_options="
 	--not --all
 	--branches --tags --remotes
@@ -2175,18 +2019,18 @@ __git_log_common_options="
 	--show-notes-by-default --show-pulls
 	--since-as-filter --single-worktree
 "
-# Options that go well for log and gitk (not shortlog)
+# Opciones de log y gitk que shortlog no admite.
 __git_log_gitk_options="
 	--dense --sparse --full-history
 	--simplify-merges --simplify-by-decoration
 	--left-right --notes --no-notes
 "
-# Options that go well for log and shortlog (not gitk)
+# Opciones de log y shortlog que gitk no admite.
 __git_log_shortlog_options="
 	--author= --committer= --grep=
 	--all-match --invert-grep
 "
-# Options accepted by log and show
+# Opciones que aceptan log y show.
 __git_log_show_options="
 	--diff-merges --diff-merges= --no-diff-merges --dd --remerge-diff
 	--encoding=
@@ -2197,9 +2041,8 @@ __git_diff_merges_opts="off none on first-parent 1 separate m combined c dense-c
 __git_log_pretty_formats="oneline short medium full fuller reference email raw format: tformat: mboxrd"
 __git_log_date_formats="relative iso8601 iso8601-strict rfc2822 short local default human raw unix auto: format:"
 
-# Complete porcelain (i.e. not git-rev-list) options and at least some
-# option arguments accepted by git-log.  Note that this same set of options
-# are also accepted by some other git commands besides git-log.
+# Completa las opciones de alto nivel y algunos argumentos de git log. Otros comandos de Git
+# también aceptan estas opciones.
 __git_complete_log_opts ()
 {
 	COMPREPLY=()
@@ -2210,7 +2053,7 @@ __git_complete_log_opts ()
 	fi
 	case "$prev,$cur" in
 	-L,:*:*)
-		return	# fall back to Bash filename completion
+		return	# usa el autocompletado de archivos de Bash
 		;;
 	-L,:*)
 		__git_complete_symbol --cur="${cur#:}" --sfx=":"
@@ -2283,7 +2126,7 @@ __git_complete_log_opts ()
 		return
 		;;
 	-L:*:*)
-		return	# fall back to Bash filename completion
+		return	# usa el autocompletado de archivos de Bash
 		;;
 	-L:*)
 		__git_complete_symbol --cur="${cur#-L:}" --sfx=":"
@@ -2358,8 +2201,8 @@ _git_mv ()
 	esac
 
 	if [ $(__git_count_arguments "mv") -gt 0 ]; then
-		# We need to show both cached and untracked files (including
-		# empty directories) since this may not be the last argument.
+		# Incluye archivos del índice, archivos sin seguimiento y directorios vacíos. El usuario
+		# todavía puede agregar más argumentos.
 		__git_complete_index_file "--cached --others --directory"
 	else
 		__git_complete_index_file "--cached"
@@ -2392,7 +2235,7 @@ _git_notes ()
 		__gitcomp_builtin notes_$subcommand
 		;;
 	prune,*|get-ref,*)
-		# this command does not take a ref, do not complete it
+		# Este comando no recibe una ref.
 		;;
 	*)
 		case "$prev" in
@@ -2635,7 +2478,7 @@ _git_status ()
 
 	case "$untracked_state" in
 	no)
-		# --ignored option does not matter
+		# La opción --ignored no afecta las sugerencias.
 		complete_opt=
 		;;
 	all|normal|*)
@@ -2656,11 +2499,8 @@ _git_switch ()
 
 	case "$prev" in
 	-c|-C|--orphan)
-		# Complete local branches (and DWIM branch
-		# remote branch names) for an option argument
-		# specifying a new branch name. This is for
-		# convenience, assuming new branches are
-		# possibly based on pre-existing branch names.
+		# Sugiere ramas locales y nombres remotos inferidos con DWIM cuando se solicita el nombre
+		# de una rama nueva.
 		__git_complete_refs $dwim_opt --mode="heads"
 		return
 		;;
@@ -2676,19 +2516,14 @@ _git_switch ()
 		__gitcomp_builtin switch
 		;;
 	*)
-		# Unlike in git checkout, git switch --orphan does not take
-		# a start point. Thus we really have nothing to complete after
-		# the branch name.
+		# git switch --orphan solo recibe el nombre de la rama. Después ya no hay punto de partida
+		# que completar.
 		if [ -n "$(__git_find_on_cmdline "--orphan")" ]; then
 			return
 		fi
 
-		# At this point, we've already handled special completion for
-		# -c/-C, and --orphan. There are 3 main things left to
-		# complete:
-		# 1) a start-point for -c/-C or -d/--detach
-		# 2) a remote head, for --track
-		# 3) a branch name, possibly including DWIM remote branches
+		# Ya se procesaron -c, -C y --orphan. Quedan el punto de partida de -c/-C o -d/--detach,
+		# la rama remota de --track y el nombre de rama, que puede inferirse con DWIM.
 
 		if [ -n "$(__git_find_on_cmdline "-c -C -d --detach")" ]; then
 			__git_complete_refs --mode="refs"
@@ -2769,14 +2604,11 @@ __git_compute_config_sections ()
 	__git_config_sections="$(git help --config-sections-for-completion)"
 }
 
-# Completes possible values of various configuration variables.
+# Completa los valores posibles de las variables de configuración.
 #
-# Usage: __git_complete_config_variable_value [<option>]...
-# --varname=<word>: The name of the configuration variable whose value is
-#                   to be completed.  Defaults to the previous word on the
-#                   command line.
-# --cur=<word>: The current value to be completed.  Defaults to the current
-#               word to be completed.
+# Uso: __git_complete_config_variable_value [<option>]...
+#     --varname=<word>   Variable cuyo valor se va a completar. Por defecto usa la palabra anterior.
+#     --cur=<word>       Valor que se va a completar. Por defecto usa la palabra actual.
 __git_complete_config_variable_value ()
 {
 	local varname="$prev" cur_="$cur"
@@ -2884,14 +2716,11 @@ __git_complete_config_variable_value ()
 	esac
 }
 
-# Completes configuration sections, subsections, variable names.
+# Completa nombres de secciones, subsecciones y variables de configuración.
 #
-# Usage: __git_complete_config_variable_name [<option>]...
-# --cur=<word>: The current configuration section/variable name to be
-#               completed.  Defaults to the current word to be completed.
-# --sfx=<suffix>: A suffix to be appended to each fully completed
-#                 configuration variable name (but not to sections or
-#                 subsections) instead of the default space.
+# Uso: __git_complete_config_variable_name [<option>]...
+#     --cur=<word>       Sección o variable que se va a completar. Por defecto usa la palabra actual.
+#     --sfx=<suffix>     Sustituye el espacio final en nombres de variables completos. Las secciones y subsecciones conservan su terminación.
 __git_complete_config_variable_name ()
 {
 	local cur_="$cur" sfx
@@ -2963,12 +2792,11 @@ __git_complete_config_variable_name ()
 	esac
 }
 
-# Completes '='-separated configuration sections/variable names and values
-# for 'git -c section.name=value'.
+# Completa el nombre y el valor separados por "=" en 'git -c section.name=value'.
 #
-# Usage: __git_complete_config_variable_name_and_value [<option>]...
-# --cur=<word>: The current configuration section/variable name/value to be
-#               completed. Defaults to the current word to be completed.
+# Uso: __git_complete_config_variable_name_and_value [<option>]... La opción --cur=<word>
+# indica la sección, la variable o el valor por completar. Por defecto usa la palabra
+# actual.
 __git_complete_config_variable_name_and_value ()
 {
 	local cur_="$cur"
@@ -3264,17 +3092,15 @@ __gitcomp_directories ()
 {
 	local _tmp_dir _tmp_completions _found=0
 
-	# Get the directory of the current token; this differs from dirname
-	# in that it keeps up to the final trailing slash.  If no slash found
-	# that's fine too.
+	# Extrae el directorio del token actual y conserva la última barra. El token también puede
+	# carecer de directorio.
 	[[ "$cur" =~ .*/ ]]
 	_tmp_dir=$BASH_REMATCH
 
-	# Find possible directory completions, adding trailing '/' characters,
-	# de-quoting, and handling unusual characters.
+	# Busca directorios, agrega la barra final e interpreta las comillas y caracteres
+	# especiales de las rutas.
 	while IFS= read -r -d $'\0' c ; do
-		# If there are directory completions, find ones that start
-		# with "$cur", the current token, and put those in COMPREPLY
+		# Guarda en COMPREPLY los directorios cuyo nombre empieza con el token actual, "$cur".
 		if [[ $c == "$cur"* ]]; then
 			COMPREPLY+=("$c/")
 			_found=1
@@ -3282,53 +3108,32 @@ __gitcomp_directories ()
 	done < <(__git ls-tree -z -d --name-only HEAD $_tmp_dir)
 
 	if [[ $_found == 0 ]] && [[ "$cur" =~ /$ ]]; then
-		# No possible further completions any deeper, so assume we're at
-		# a leaf directory and just consider it complete
+		# Ya no hay coincidencias en niveles inferiores. Da por completo el directorio actual.
 		__gitcomp_direct_append "$cur "
 	elif [[ $_found == 0 ]]; then
-		# No possible completions found.  Avoid falling back to
-		# bash's default file and directory completion, because all
-		# valid completions have already been searched and the
-		# fallbacks can do nothing but mislead.  In fact, they can
-		# mislead in three different ways:
-		#    1) Fallback file completion makes no sense when asking
-		#       for directory completions, as this function does.
-		#    2) Fallback directory completion is bad because
-		#       e.g. "/pro" is invalid and should NOT complete to
-		#       "/proc".
-		#    3) Fallback file/directory completion only completes
-		#       on paths that exist in the current working tree,
-		#       i.e. which are *already* part of their
-		#       sparse-checkout.  Thus, normal file and directory
-		#       completion is always useless for "git
-		#       sparse-checkout add" and is also problematic for
-		#       "git sparse-checkout set" unless using it to
-		#       strictly narrow the checkout.
+		# Ya se revisaron los directorios válidos. El autocompletado de Bash sugeriría archivos,
+		# rutas del sistema como /proc al escribir /pro, o solo contenido presente en el working
+		# tree. Un sparse checkout puede agregar directorios ausentes; las rutas presentes solo
+		# bastan para reducirlo.
 		COMPREPLY=( "" )
 	fi
 }
 
-# In non-cone mode, the arguments to {set,add} are supposed to be
-# patterns, relative to the toplevel directory.  These can be any kind
-# of general pattern, like 'subdir/*.c' and we can't complete on all
-# of those.  However, if the user presses Tab to get tab completion, we
-# presume that they are trying to provide a pattern that names a specific
-# path.
+# Fuera de cone mode, set y add reciben patrones relativos a la raíz del repositorio, como
+# 'subdir/*.c'. Al pulsar Tab se supone que el usuario busca un patrón que identifique una
+# ruta concreta.
 __gitcomp_slash_leading_paths ()
 {
 	local dequoted_word pfx="" cur_ toplevel
 
-	# Since we are dealing with a sparse-checkout, subdirectories may not
-	# exist in the local working copy.  Therefore, we want to run all
-	# ls-files commands relative to the repository toplevel.
+	# Un sparse checkout puede omitir directorios del working tree. Ejecuta ls-files desde la
+	# raíz del repositorio.
 	toplevel="$(git rev-parse --show-toplevel)/"
 
 	__git_dequote "$cur"
 
-	# If the paths provided by the user already start with '/', then
-	# they are considered relative to the toplevel of the repository
-	# already.  If they do not start with /, then we need to adjust
-	# them to start with the appropriate prefix.
+	# Las rutas que empiezan con "/" ya son relativas a la raíz del repositorio. Agrega el
+	# prefijo correspondiente a las demás.
 	case "$cur" in
 	/*)
 		cur="${cur:1}"
@@ -3337,60 +3142,32 @@ __gitcomp_slash_leading_paths ()
 		pfx="$(__git rev-parse --show-prefix)"
 	esac
 
-	# Since sparse-index is limited to cone-mode, in non-cone-mode the
-	# list of valid paths is precisely the cached files in the index.
+	# El sparse index requiere cone mode. Fuera de ese modo, las rutas válidas son exactamente
+	# las entradas del índice.
 	#
-	# NEEDSWORK:
-	#   1) We probably need to take care of cases where ls-files
-	#      responds with special quoting.
-	#   2) We probably need to take care of cases where ${cur} has
-	#      some kind of special quoting.
-	#   3) On top of any quoting from 1 & 2, we have to provide an extra
-	#      level of quoting for any paths that contain a '*', '?', '\',
-	#      '[', ']', or leading '#' or '!' since those will be
-	#      interpreted by sparse-checkout as something other than a
-	#      literal path character.
-	# Since there are two types of quoting here, this might get really
-	# complex.  For now, just punt on all of this...
+	# Pendiente: interpretar las comillas de ls-files y de $cur. El patrón de sparse checkout
+	# también requiere escapes para '*', '?', la barra inversa, los corchetes y un '#' o '!'
+	# inicial. Esta rutina todavía no maneja esas combinaciones.
 	completions="$(__git -C "${toplevel}" -c core.quotePath=false \
 			 ls-files --cached -- "${pfx}${cur}*" \
 			 | sed -e s%^%/% -e 's%$% %')"
-	# Note, above, though that we needed all of the completions to be
-	# prefixed with a '/', and we want to add a space so that bash
-	# completion will actually complete an entry and let us move on to
-	# the next one.
+	# Antepone "/" a cada ruta y agrega un espacio al final para que Bash permita capturar el
+	# siguiente argumento.
 
-	# Return what we've found.
+	# Devuelve las coincidencias.
 	if test -n "$completions"; then
-		# We found some completions; return them
+		# Hay coincidencias disponibles.
 		local IFS=$'\n'
 		COMPREPLY=($completions)
 	else
-		# Do NOT fall back to bash-style all-local-files-and-dirs
-		# when we find no match.  Such options are worse than
-		# useless:
-		#     1. "git sparse-checkout add" needs paths that are NOT
-		#        currently in the working copy.  "git
-		#        sparse-checkout set" does as well, except in the
-		#        special cases when users are only trying to narrow
-		#        their sparse checkout to a subset of what they
-		#        already have.
+		# Omite las sugerencias genéricas de Bash al agotar las coincidencias.
+		#     1. git sparse-checkout add necesita rutas ausentes del working tree. set también puede necesitarlas, salvo al reducir un checkout existente.
 		#
-		#     2. A path like '.config' is ambiguous as to whether
-		#        the user wants all '.config' files throughout the
-		#        tree, or just the one under the current directory.
-		#        It would result in a warning from the
-		#        sparse-checkout command due to this.  As such, all
-		#        completions of paths should be prefixed with a
-		#        '/'.
+		#     2. '.config' podría referirse a todas las entradas con ese nombre o solo a la del directorio actual. Anteponer "/" elimina la ambigüedad y evita el aviso de sparse-checkout.
 		#
-		#     3. We don't want paths prefixed with a '/' to
-		#        complete files in the system root directory, we
-		#        want it to complete on files relative to the
-		#        repository root.
+		#     3. Una ruta con "/" inicial se refiere a la raíz del repositorio. Bash podría sugerir archivos de la raíz del sistema.
 		#
-		# As such, make sure that NO completions are offered rather
-		# than falling back to bash's default completions.
+		# Devuelve una lista vacía cuando se agotan las rutas del repositorio.
 		COMPREPLY=( "" )
 	fi
 }
@@ -3448,7 +3225,7 @@ _git_stash ()
 
 	case "$subcommand,$cur" in
 	list,--*)
-		# NEEDSWORK: can we somehow unify this with the options in _git_log() and _git_show()
+		# Pendiente: revisar si estas opciones se pueden compartir con _git_log() y _git_show().
 		__gitcomp_builtin stash_list "$__git_log_common_options $__git_diff_common_options"
 		;;
 	show,--*)
@@ -3676,9 +3453,8 @@ _git_whatchanged ()
 __git_complete_worktree_paths ()
 {
 	local IFS=$'\n'
-	# Generate completion reply from worktree list skipping the first
-	# entry: it's the path of the main worktree, which can't be moved,
-	# removed, locked, etc.
+	# Completa la lista de worktrees a partir de la segunda entrada. La primera corresponde al
+	# worktree principal, que no se puede mover, eliminar ni bloquear.
 	__gitcomp_nl "$(__git worktree list --porcelain |
 		sed -n -e '2,$ s/^worktree //p')"
 }
@@ -3699,35 +3475,28 @@ _git_worktree ()
 	*,--*)
 		__gitcomp_builtin worktree_$subcommand
 		;;
-	add,*)	# usage: git worktree add [<options>] <path> [<commit-ish>]
-		# Here we are not completing an --option, it's either the
-		# path or a ref.
+	add,*)	# Uso: git worktree add [<options>] <path> [<commit-ish>]
+		# En esta posición se completa una ruta o una ref.
 		case "$prev" in
-		-b|-B)	# Complete refs for branch to be created/reset.
+		-b|-B)	# Completa la ref para crear o restablecer la rama.
 			__git_complete_refs
 			;;
-		-*)	# The previous word is an -o|--option without an
-			# unstuck argument: have to complete the path for
-			# the new worktree, so don't list anything, but let
-			# Bash fall back to filename completion.
+		-*)	# La opción anterior no tiene argumento.
+			# Completa la ruta del nuevo worktree con las sugerencias de archivos de Bash.
 			;;
-		*)	# The previous word is not an --option, so it must
-			# be either the 'add' subcommand, the unstuck
-			# argument of an option (e.g. branch for -b|-B), or
-			# the path for the new worktree.
+		*)	# La palabra anterior no es una opción.
+			# Puede ser el subcomando add, el argumento independiente de una opción (como la rama de
+			# -b o -B) o la ruta del nuevo worktree.
 			if [ $cword -eq $((subcommand_idx+1)) ]; then
-				# Right after the 'add' subcommand: have to
-				# complete the path, so fall back to Bash
-				# filename completion.
+				# Justo después de add se completa la ruta con el autocompletado de archivos de Bash.
 				:
 			else
 				case "${words[cword-2]}" in
-				-b|-B)	# After '-b <branch>': have to
-					# complete the path, so fall back
-					# to Bash filename completion.
+				-b|-B)	# Después de -b <branch>.
+					# Completa la ruta con las sugerencias de Bash.
 					;;
-				*)	# After the path: have to complete
-					# the ref to be checked out.
+				*)	# Después de la ruta.
+					# Completa la ref que se usará en el checkout.
 					__git_complete_refs
 					;;
 				esac
@@ -3740,13 +3509,11 @@ _git_worktree ()
 		;;
 	move,*)
 		if [ $cword -eq $((subcommand_idx+1)) ]; then
-			# The first parameter must be an existing working
-			# tree to be moved.
+			# El primer argumento debe ser el worktree existente que se quiere mover.
 			__git_complete_worktree_paths
 		else
-			# The second parameter is the destination: it could
-			# be any path, so don't list anything, but let Bash
-			# fall back to filename completion.
+			# El segundo argumento es el destino. Puede ser cualquier ruta y se completa con las
+			# sugerencias de archivos de Bash.
 			:
 		fi
 		;;
@@ -3848,8 +3615,7 @@ __git_main ()
 	if [ -z "${command-}" ]; then
 		case "$prev" in
 		--git-dir|-C|--work-tree)
-			# these need a path argument, let's fall back to
-			# Bash filename completion
+			# Estas opciones reciben una ruta. Deja que Bash complete el nombre de archivo.
 			return
 			;;
 		-c)
@@ -3857,7 +3623,7 @@ __git_main ()
 			return
 			;;
 		--namespace)
-			# we don't support completing these options' arguments
+			# No hay sugerencias para los argumentos de estas opciones.
 			return
 			;;
 		esac
@@ -3932,7 +3698,7 @@ __gitk_main ()
 }
 
 if [[ -n ${ZSH_VERSION-} && -z ${GIT_SOURCING_ZSH_COMPLETION-} ]]; then
-	echo "ERROR: this script is obsolete, please see git-completion.zsh" 1>&2
+	echo "Este script es obsoleto. Consulta git-completion.zsh." 1>&2
 	return
 fi
 
@@ -3952,9 +3718,8 @@ ___git_complete ()
 		|| complete -o default -o nospace -F $wrapper $1
 }
 
-# Setup the completion for git commands
-# 1: command or alias
-# 2: function to call (e.g. `git`, `gitk`, `git_fetch`)
+# Registra el autocompletado de un comando de Git. Recibe el comando o alias y la función
+# que se va a invocar, por ejemplo git, gitk o git_fetch.
 __git_complete ()
 {
 	local func
@@ -3966,7 +3731,7 @@ __git_complete ()
 	elif __git_have_func _$2; then
 		func=_$2
 	else
-		echo "ERROR: could not find function '$2'" 1>&2
+		echo "No se encontró la función '$2'" 1>&2
 		return 1
 	fi
 	___git_complete $1 $func
@@ -3975,9 +3740,8 @@ __git_complete ()
 ___git_complete git __git_main
 ___git_complete gitk __gitk_main
 
-# The following are necessary only for Cygwin, and only are needed
-# when the user has tab-completed the executable name and consequently
-# included the '.exe' suffix.
+# Solo en Cygwin: al completar con Tab el ejecutable, el nombre puede incluir el sufijo
+# .exe.
 #
 if [ "$OSTYPE" = cygwin ]; then
 	___git_complete git.exe __git_main

@@ -1,0 +1,464 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")"
+. ./packages/install/digest.sh
+login_home=$(unset HOME; printf '%s\n' ~)
+alternate=no
+[[ ${HOME:?} -ef $login_home ]] || alternate=yes
+
+case "$(uname -s)" in
+  Darwin) profile=ssh_config_darwin ;;
+  Linux)
+    if [[ -n ${XDG_CURRENT_DESKTOP:-} || -n ${GDMSESSION:-} ]]; then
+      profile=ssh_config_linux_client
+    else
+      profile=ssh_config_linux_server
+      # Las sesiones SSH y los jobs de cron suelen arrancar sin las variables del
+      # escritorio.
+      for previous in "$HOME/.ssh/dotfiles_ssh_config" "$HOME/.ssh/config"; do
+        if [[ -f $previous ]] && grep -Fxq -e '# ~/.ssh/config for Linux Clients' \
+                                           -e '# ~/.ssh/config para Linux de escritorio' "$previous"; then
+          profile=ssh_config_linux_client
+          break
+        fi
+      done
+    fi ;;
+  *) exit 0 ;;
+esac
+
+if ! command -v ssh >/dev/null; then
+  echo "Se omite la configuración de SSH porque el cliente ssh no está instalado." >&2
+  exit 0
+fi
+
+ssh_dir=${HOME:?}/.ssh
+mkdir -p "$ssh_dir"
+if [[ $profile != ssh_config_linux_server ]]; then
+  mkdir -p "$ssh_dir/control"
+fi
+
+# Reemplaza el destino de forma atómica, incluso si la configuración del usuario es un
+# symlink.
+config=$ssh_dir/config
+while [[ -L $config ]]; do
+  [[ -e $config ]] || { echo "El symlink de la configuración SSH apunta a un destino que no existe: $config" >&2; exit 1; }
+  link=$(readlink "$config")
+  case "$link" in
+    /*) config=$link ;;
+    *)  config=${config%/*}/$link ;;
+  esac
+done
+# Una ruta temporal predecible permite que ssh lea el Include aunque HOME contenga espacios
+# o caracteres de glob. Cada destino se reemplaza en su propio filesystem.
+work=$(mktemp -d /tmp/dotfiles-ssh.XXXXXXXX)
+pending=
+backup=
+migration_backup=
+cleanup() {
+  if [[ -n $migration_backup ]] && cmp -s "$config" "$work/original" &&
+     { [[ ! -f $migration_backup/dotfiles_ssh_config ]] || cmp -s "$shared" "$migration_backup/dotfiles_ssh_config"; }; then
+    rm -rf "$migration_backup"
+  fi
+  if [[ -n $backup ]] && cmp -s "$shared" "$work/original-profile"; then rm -f "$backup"; fi
+  if [[ -n $pending ]]; then rm -f "$pending"; fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+# PROFILES contiene el número de líneas y el ID del blob de Git de las versiones de
+# ssh_config, ssh_config_darwin, ssh_config_linux_client y ssh_config_linux_server.
+# Para consultar su historial, usa git log --all --raw --no-abbrev -- 'ssh_config*'.
+personal_lines() {
+  local file=$1 length known_blob blob bytes base
+  case "$(sed -n '2p;2q' "$file")" in
+    '# ~/.ssh/config para '*|'# ~/.ssh/config for '*|'# Config for darwin'|'# Config for all hosts'|'# Recycle connections')
+      length=$(awk 'END {print NR}' "$profile")
+      head -n "$length" "$file" > "$work/prefix"
+      if cmp -s "$work/prefix" "$profile"; then
+        tail -n "+$((length + 1))" "$file"
+        return
+      fi
+      rm -f "$work"/hash-*
+      : > "$work/legacy-blobs"
+      while read -r length known_blob; do
+        printf '%s\n' "$known_blob" >> "$work/legacy-blobs"
+        if [[ ! -f $work/hash-$length ]]; then
+          head -n "$length" "$file" > "$work/prefix"
+          bytes=$(wc -c < "$work/prefix")
+          { printf 'blob %d\0' "$bytes"; cat "$work/prefix"; } | digest 1 > "$work/hash-$length"
+        fi
+        blob=$(< "$work/hash-$length")
+        if [[ $blob == "$known_blob" ]]; then
+          tail -n "+$((length + 1))" "$file"
+          return
+        fi
+      done <<'PROFILES'
+18 7a0800f0b39f3ce2f5e247c1a2aed34ef86e99b1
+14 d685c70d8153517f9ed86fd2f5fe0397d9388272
+18 ee87599e571a734ec948c9859eff88e07ad2edad
+19 aa6294033943c9f71b005d43a2befcd4c249b6b7
+20 ff63b9e5f1fa6cc3ac54a5e32ff32b3fac97da6d
+20 f9a951f0e2f4deedd5582661404e7b3232d4ecc6
+20 3f78d7d3e75f0d0d469be9a91b742ca56bdf82cb
+19 21d3fb564c8301002c0668d9cff0cbe628d62a7e
+19 5d18230362e16fda681c417236dc6d148dbe2308
+16 e8cc269fabeecef9e4b0c3465d1725be0ea881e1
+13 6c02a655116ea3a9c095c9cb6421241c3c82a963
+15 a6e9639ae0ed2fecc426abba7c80c9210264a437
+12 bcc8b9e78026973e5ce2f3d58dc957423990cefc
+PROFILES
+      for base in packages/install/legacy-ssh-darwin.conf ssh_config_darwin ssh_config_linux_client ssh_config_linux_server; do
+        if awk -f packages/install/ssh-profile-edit.awk "$base" "$file" > "$work/delta"; then
+          cat "$work/delta"
+          return
+        fi
+      done
+      if grep -Eiq '^# (.*stronger algorithms first|Config for darwin|Config for all hosts|Recycle connections)' "$file" &&
+         grep -Eiq '^[[:blank:]]*(Ciphers?|MACs|HostKeyAlgorithms|KexAlgorithms)[[:blank:]=]' "$file"; then
+        if [[ -e .git ]] && command -v git >/dev/null; then
+          while IFS= read -r known_blob; do
+            git cat-file blob "$known_blob" > "$work/historical" 2>/dev/null || continue
+            if awk -f packages/install/ssh-profile-edit.awk "$work/historical" "$file" > "$work/delta"; then
+              cat "$work/delta"
+              return
+            fi
+          done < "$work/legacy-blobs"
+        fi
+        echo "Revisa las listas de algoritmos personalizadas del perfil anterior en ${2:-$file} antes de reintentar la migración de SSH." >&2
+        return 1
+      fi
+      echo "Se conservan los ajustes personales de SSH en ${2:-$file}" >&2
+      ;;
+  esac
+  cat "$file"
+}
+
+shared=$ssh_dir/dotfiles_ssh_config
+# Estos marcadores identifican los bloques que administran los dotfiles.
+# Conserva su texto exacto para que las instalaciones anteriores los reconozcan.
+begin='# BEGIN dotfiles SSH defaults'
+end='# END dotfiles SSH defaults'
+profile_begin='# BEGIN dotfiles SSH profile'
+profile_end='# END dotfiles SSH profile'
+
+snapshot() {
+  if [[ -f $1 ]]; then
+    cp -p "$1" "$2"
+  elif [[ -e $1 || -L $1 ]]; then
+    echo "Se esperaba un archivo de configuración SSH regular en $1" >&2
+    return 1
+  else
+    : > "$2"
+  fi
+}
+
+# Conserva lo que esté fuera del bloque generado. Reconoce el Include inicial de versiones
+# anteriores y el Include administrado al final. Respeta los Include por host.
+user_config() {
+  awk -v begin="$2" -v end="$3" -v main="$4" -v dir="$work" -v shared="$shared" \
+      -v mode="${5:-migrate}" -v fragment="${6:-$work/profile}" -v tree="${7:-}" -v home="$HOME" '
+    # Identifica las referencias directas al fragmento. Para Host, Match e Include con
+    # varias rutas, respeta la posición y el texto que eligió el usuario.
+    function quoted(path,    i, c, out) {
+      for (i = 1; i <= length(path); i++) {
+        c = substr(path, i, 1); if (c == "\"" || c == "\\") out = out "\\"
+        out = out c
+      }
+      return "\"" out "\""
+    }
+    function shared_include(line,    token, raw, paths, hit, q, i, c, path, spec) {
+      rendered = line
+      # Las versiones antiguas de mawk en Debian y Ubuntu requieren caracteres de espacio
+      # explícitos.
+      if (tolower(line) !~ /^[ \t]*include[ \t=]/) return 0
+      match(line, /^[ \t]*[^ \t=]+[ \t]*=?[ \t]*/)
+      rendered = substr(line, 1, RLENGTH)
+      line = substr(line, RLENGTH + 1)
+      for (i = 1; i <= length(line) + 1; i++) {
+        c = substr(line, i, 1)
+        if (q != "" && c == q) { raw = raw c; q = ""; continue }
+        if (q == "" && (c == "\"" || c == sprintf("%c", 39))) { raw = raw c; q = c; continue }
+        if (c == "\\" && i < length(line)) {
+          token = token substr(line, ++i, 1); raw = raw c substr(line, i, 1); continue
+        }
+        if (q == "" && (c ~ /[ \t\r]/ || c == "" || c == "#")) {
+          if (token != "") {
+            paths++
+            path = token
+            if (token == "dotfiles_ssh_config" || token == "./dotfiles_ssh_config" ||
+                token == "~/.ssh/dotfiles_ssh_config" || token == shared) { hit = 1; path = fragment; raw = quoted(path) }
+            if (mode == "lookup") {
+              if (substr(path, 1, 8) == "${HOME}/") path = home substr(path, 8)
+              if (substr(path, 1, 3) == "%d/") path = home substr(path, 3)
+              if (substr(path, 1, 2) == "~/") path = home substr(path, 2)
+              else if (path !~ /^[~\/]/) path = home "/.ssh/" path
+              if (path ~ /[%$]/ || path ~ /^~/) raw = quoted(path)
+              else {
+                spec = tree "/" ++patterns ".path"
+                print path > spec; close(spec); raw = quoted(spec ".d/*")
+              }
+            }
+            token = ""
+          }
+          rendered = rendered raw c; raw = ""
+          if (c == "#") { rendered = rendered substr(line, i + 1); break }
+        } else { token = token c; raw = raw c }
+      }
+      return hit ? paths : 0
+    }
+    mode == "lookup" { shared_include($0); print rendered; next }
+    $0 == begin { if (managed) exit 1; managed = 1; next }
+    $0 == end   { if (!managed) exit 1; managed = 0; after_defaults = scoped; next }
+    {
+      ref = main ? shared_include($0) : 0
+      if (ref) {
+        print "yes" > (dir "/included")
+        if (!managed && (scoped || ref > 1)) placed = 1
+      }
+    }
+    managed { next }
+    tolower($0) ~ /^[ \t]*(host|match)[ \t=]/ { scoped = 1; after_defaults = 0 }
+    after_defaults && /^[ \t]*[^# \t\r]/ { lines[++n] = "Host *"; after_defaults = 0 }
+    { lines[++n] = $0; old_include[n] = ref; if (ref) preview[n] = rendered
+      old_leading[n] = (NR == 1 && $0 == "Include dotfiles_ssh_config") }
+    END {
+      if (managed) exit 1
+      if (placed) print "yes" > (dir "/user-placement")
+      for (i = 1; i <= n; i++) {
+        if (placed && old_leading[i]) {
+          print "yes" > (dir "/removed-leading"); continue
+        }
+        if (placed || !old_include[i]) print lines[i]
+        if (placed) print (old_include[i] ? preview[i] : lines[i]) > (dir "/manual-validation")
+      }
+    }
+  ' "$1" || { echo "No se pudo migrar la configuración SSH de $1" >&2; return 1; }
+}
+
+snapshot "$config" "$work/original"
+user_config "$work/original" "$begin" "$end" 1 > "$work/unmanaged"
+personal_lines "$work/unmanaged" "$config" > "$work/personal"
+
+# Prueba el cliente instalado. Los clientes antiguos pueden validar y usar el perfil en
+# línea.
+: > "$work/empty"
+printf 'Host *\n  Include %s/empty\n' "$work" > "$work/probe"
+use_include=no
+if [[ ! $config -ef $shared ]] && ssh -G -T -F "$work/probe" localhost >/dev/null 2>&1; then
+  use_include=yes
+fi
+
+if [[ -f $work/user-placement && $use_include == no ]]; then
+  echo "No se puede conservar el Include explícito en $config. Revisa si el cliente admite Include o si el perfil se incluye a sí mismo." >&2
+  exit 1
+fi
+if [[ $use_include == yes || -f $work/included || -L $shared ]]; then
+  snapshot "$shared" "$work/original-profile"
+  if [[ -L $shared && ! $config -ef $shared ]]; then
+    # Valida el archivo que eligió el usuario con su propietario y sus permisos reales.
+    ln -s "$shared" "$work/profile"
+  else
+    user_config "$work/original-profile" "$profile_begin" "$profile_end" 0 > "$work/unmanaged-profile"
+    personal_lines "$work/unmanaged-profile" "$shared" > "$work/extra"
+  fi
+fi
+if [[ -f $work/included && ! -f $work/user-placement && -s $work/extra ]]; then
+  {
+    printf 'Host *\n'
+    cat "$work/extra"
+    printf '\n'
+  } >> "$work/personal"
+fi
+if [[ ! -e $work/profile ]]; then
+  {
+    if [[ -f $work/user-placement && -s $work/extra ]]; then
+      cat "$work/extra"
+    fi
+    printf '%s\n' "$profile_begin"
+    cat "$profile"
+    printf '%s\n' "$profile_end"
+  } > "$work/profile"
+fi
+
+# El perfil en línea sirve como configuración completa mientras se migran los dos archivos.
+# Así se puede reanudar la instalación si se interrumpe.
+{
+  cat "$work/personal"
+  printf '%s\nHost *\n' "$begin"
+} > "$work/start"
+{
+  cat "$work/start" "$work/profile"
+  printf '%s\n' "$end"
+} > "$work/inline"
+
+candidate=$work/inline
+validation=$candidate
+if [[ -f $work/user-placement ]]; then
+  # El Include del usuario ya selecciona los hosts. Agregar Host * aquí habilitaría el
+  # reenvío del agente y aplicaría los demás valores a otros destinos.
+  candidate=$work/unmanaged
+  if [[ ! -f $work/removed-leading ]] && ! grep -Fxq "$begin" "$work/original"; then candidate=$work/original; fi
+elif [[ $use_include == yes ]]; then
+  candidate=$work/config
+  {
+    cat "$work/start"
+    printf '  Include dotfiles_ssh_config\n%s\n' "$end"
+  } > "$candidate"
+  {
+    cat "$work/start"
+    printf '  Include %s/profile\n%s\n' "$work" "$end"
+  } > "$work/validate"
+fi
+
+can_dump=no
+if ssh -G -T -F /dev/null localhost >/dev/null 2>&1; then can_dump=yes; fi
+check_ssh() {
+  if [[ $can_dump == yes ]]; then
+    ssh -G -T "$@" localhost >/dev/null
+  else
+    # El proxy se ejecuta después de leer la configuración y evita abrir una conexión de
+    # red.
+    export DOTFILES_SSH_PROBE="$work/parsed"
+    rm -f "$DOTFILES_SSH_PROBE"
+    ssh -T "$@" -o ControlMaster=no -o ControlPath=none \
+      -o 'ProxyCommand=touch "$DOTFILES_SSH_PROBE"' localhost </dev/null >/dev/null 2>"$work/ssh-error" || :
+    [[ -f $DOTFILES_SSH_PROBE ]] || { cat "$work/ssh-error" >&2; return 1; }
+  fi
+}
+
+# OpenSSH resuelve los Include relativos, incluso los anidados, desde el home registrado en
+# passwd. Si HOME es distinto, copia las rutas estáticas de Include en un directorio privado
+# y deja que ssh evalúe las opciones, los tokens y las condiciones.
+render_lookup() {
+  local input=$1 output=$2 fragment=$3 tree spec pattern matched child i j count
+  local -a sources copies
+  sources=("$input"); copies=("$output")
+  for ((i=0; i<${#sources[@]}; i++)); do
+    tree=$(mktemp -d "$work/includes.XXXXXXXX") || return 1
+    user_config "${sources[i]}" "$begin" "$end" 1 lookup "$fragment" "$tree" > "${copies[i]}" || return 1
+    for spec in "$tree"/*.path; do
+      [[ -f $spec ]] || continue
+      IFS= read -r pattern < "$spec" || return 1
+      mkdir "$spec.d" || return 1
+      compgen -G "$pattern" > "$tree/matches" || :
+      sort "$tree/matches" > "$tree/sorted" || return 1
+      count=0
+      while IFS= read -r matched; do
+        [[ -f $matched ]] || continue
+        printf -v child '%s.d/%08d' "$spec" "$((++count))"
+        if ! grep -Eiq '^[[:blank:]]*include[[:blank:]=]' "$matched"; then
+          ln -s "$matched" "$child" || return 1
+          continue
+        fi
+        for ((j=0; j<${#sources[@]}; j++)); do
+          if [[ $matched -ef ${sources[j]} ]]; then break; fi
+        done
+        if [[ $j -lt ${#sources[@]} ]]; then ln -s "${copies[j]}" "$child" || return 1
+        else sources+=("$matched"); copies+=("$child"); fi
+      done < "$tree/sorted"
+    done
+  done
+}
+
+if [[ -f $work/user-placement ]]; then
+  if [[ $alternate == yes ]]; then
+    render_lookup "$work/profile" "$work/profile-lookup" "$work/profile"
+    check_ssh -F "$work/profile-lookup"
+  else check_ssh -F "$work/profile"; fi
+  validation=$work/manual-validation
+elif [[ $use_include == yes ]]; then
+  validation=$work/validate
+fi
+if [[ $alternate == yes ]]; then
+  render_lookup "$validation" "$work/staged-lookup" "$work/profile"
+  validation=$work/staged-lookup
+fi
+check_ssh -F "$validation"
+# Con -F se omite el ssh_config del sistema. Si el archivo del usuario es válido por sí
+# solo, revisa el del sistema antes de publicar los cambios.
+if [[ $alternate == no ]] && check_ssh -F "$work/original" 2>/dev/null; then check_ssh; fi
+
+check_installed() {
+  if [[ $alternate == no ]]; then check_ssh; return; fi
+  # OpenSSH consulta passwd aunque HOME apunte a otro directorio. Vuelve a leer los archivos
+  # instalados y resuelve sus Include directos en el destino.
+  render_lookup "$config" "$work/installed-lookup" "$shared" || return 1
+  check_ssh -F "$work/installed-lookup"
+}
+
+check_snapshot() {
+  if [[ -e $1 ]]; then
+    cmp -s "$1" "$2" && return
+  elif [[ ! -s $2 ]]; then
+    return
+  fi
+  echo "La configuración SSH de $1 cambió durante la instalación." >&2
+  return 1
+}
+
+publish() {
+  pending=$(mktemp "${2%/*}/.dotfiles-ssh.XXXXXXXX")
+  cat "$1" > "$pending"
+  mv -f "$pending" "$2"
+  pending=
+}
+
+restore() {
+  if [[ -L $2 ]] || ! cmp -s "$2" "$4"; then
+    printf 'Se conserva el cambio que otro proceso hizo en %s durante el rollback\n' "$2" >&2
+    return 0
+  fi
+  if [[ $3 == yes ]]; then
+    pending=$(mktemp "${2%/*}/.dotfiles-ssh.XXXXXXXX")
+    cp -p "$1" "$pending"
+    mv -f "$pending" "$2"
+    pending=
+  else
+    rm -f "$2"
+  fi
+}
+
+had_config=no; had_profile=no
+[[ ! -e $config ]] || had_config=yes
+[[ ! -e $shared ]] || had_profile=yes
+wrote_config=no; wrote_profile=no
+check_snapshot "$config" "$work/original"
+if [[ -f $work/original-profile ]]; then check_snapshot "$shared" "$work/original-profile"; fi
+if [[ $had_config == yes ]] && ! cmp -s "$candidate" "$config"; then
+  mkdir -p "$HOME/.dotfiles_backup"
+  migration_backup=$(mktemp -d "$HOME/.dotfiles_backup/ssh.XXXXXXXX")
+  cp -p "$work/original" "$migration_backup/config"
+  if [[ $had_profile == yes && -f $work/original-profile ]]; then
+    cp -p "$work/original-profile" "$migration_backup/dotfiles_ssh_config"
+  fi
+fi
+if [[ $use_include == yes && ! -L $shared ]] && ! cmp -s "$shared" "$work/profile"; then
+  if [[ ! -f $work/included && -s $work/extra ]]; then
+    # El fragmento anterior estaba inactivo. Conserva su contenido personalizado fuera de la
+    # configuración activa de SSH.
+    backup=$(mktemp "$ssh_dir/.dotfiles_ssh_config.backup.XXXXXXXX")
+    cat "$work/original-profile" > "$backup"
+  fi
+  if [[ -f $work/included && ! -f $work/user-placement ]] && ! cmp -s "$candidate" "$config"; then
+    publish "$work/inline" "$config"
+    wrote_config=yes
+  fi
+  publish "$work/profile" "$shared"
+  wrote_profile=yes
+fi
+if ! cmp -s "$candidate" "$config"; then
+  publish "$candidate" "$config"
+  wrote_config=yes
+fi
+
+# Verifica la configuración efectiva con las políticas de la distribución y los Include
+# relativos. Si falla, restaura ambos archivos o su ausencia en una instalación nueva.
+if ! check_installed; then
+  if [[ $wrote_profile == yes ]]; then restore "$work/original-profile" "$shared" "$had_profile" "$work/profile"; fi
+  if [[ $wrote_config == yes ]]; then restore "$work/original" "$config" "$had_config" "$candidate"; fi
+  exit 1
+fi
+if [[ -n $backup ]]; then echo "Se guardó el perfil SSH anterior en $backup" >&2; fi
+if [[ -n $migration_backup ]]; then echo "Se guardó la configuración SSH anterior en $migration_backup"; fi

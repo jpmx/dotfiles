@@ -1,77 +1,77 @@
-" Combined .vimrc configuration
-" Basic settings must come first as they may affect other options
+" Configuración de Vim
+" Carga primero estos ajustes porque afectan las opciones que siguen.
 set encoding=utf-8
 set nocompatible
 
-" Enable true colors support
-" Dentro de screen NO activamos termguicolors: screen tiene bugs conocidos
-" con true-color + BCE que distorsionan los backgrounds. La paleta 256 de
-" onedark se ve igual y es estable.
+" Activa el soporte de true color cuando la terminal lo permite.
+" En screen, los problemas de true color con BCE pueden distorsionar el fondo.
+" Dentro de screen o tmux se usa la paleta de 256 colores
+" de onedark.
 if (has("termguicolors")) && &term !~# '^screen' && &term !~# '^tmux'
     set termguicolors
 endif
 
-" Disable Background Color Erase: en 256-color dentro de screen/tmux, BCE
-" genera parches al scrollear. Inofensivo afuera. Defensivo.
+" Desactiva Background Color Erase para evitar manchas en el fondo al
+" desplazarte en terminales de 256 colores, screen o tmux.
 if &term =~# '256color' || &term =~# '^screen' || &term =~# '^tmux'
     set t_ut=
 endif
 
-" Core editor behavior
-set nowrap        " don't wrap lines
-set autoindent    " automatic indentation
-set expandtab     " use spaces instead of tabs
-set tabstop=4     " a tab is four spaces
-set shiftwidth=4  " number of spaces for autoindenting
-set shiftround    " use multiple of shiftwidth when indenting with '<' and '>'
-set showmatch     " show matching parentheses
-set ignorecase    " ignore case
-set smartcase     " ignore case if search pattern is all lowercase
-set smarttab      " insert tabs according to shiftwidth
-set ruler         " show current row and column
-set backspace=indent,eol,start  " more powerful backspacing
-set nobackup      " no backup files
-set noswapfile    " no swap files
-set nocursorline  " disable cursor line
+" Ajustes del editor
+set nowrap        " muestra cada línea en un solo renglón
+set autoindent    " aplica sangría automática
+set expandtab     " inserta espacios al presionar Tab
+set tabstop=4     " muestra cada tab con un ancho de cuatro espacios
+set shiftwidth=4  " usa cuatro espacios por nivel de sangría
+set shiftround    " ajusta la sangría con < y > a múltiplos de shiftwidth
+set showmatch     " resalta el paréntesis correspondiente
+set ignorecase    " busca sin distinguir mayúsculas y minúsculas
+set smartcase     " distingue mayúsculas si el patrón incluye alguna
+set smarttab      " aplica shiftwidth al usar Tab al inicio de la línea
+set ruler         " muestra la fila y la columna del cursor
+set backspace=indent,eol,start  " permite borrar sangría y saltos de línea con Backspace
+set nobackup      " omite los archivos de respaldo
+set noswapfile    " omite los archivos de swap
+set nocursorline  " desactiva el resaltado de la línea del cursor
 set background=dark
 set signcolumn=yes
 
-" Mas calidad de vida
+" Navegación y búsqueda
 set hidden          " cambiar de buffer sin guardar
 set incsearch       " búsqueda incremental
 set wildmenu
 set wildmode=longest:full,full
-set laststatus=2    " airline siempre visible (en Vim 8 default es 1)
+set laststatus=2    " mantiene visible la barra de airline
 set scrolloff=3
-set updatetime=300  " gitgutter reacciona rápido; el default de 4000ms es lentísimo
+set updatetime=300  " actualiza gitgutter después de 300 ms de inactividad
 set noshowmode
 
-" Vim-Plug initialization
+" Inicializa vim-plug.
 call plug#begin('~/.vim/plugged')
-" Git integration
+" Integración con Git
 Plug 'airblade/vim-gitgutter'
 Plug 'tpope/vim-fugitive'
-" UI enhancements
+" Barra de estado y temas
 Plug 'vim-airline/vim-airline'
 Plug 'vim-airline/vim-airline-themes'
-" Navigation and utility
+" Navegación y herramientas
 Plug 'ctrlpvim/ctrlp.vim'
 Plug 'gcmt/taboo.vim'
 Plug 'tpope/vim-eunuch'
 Plug 'easymotion/vim-easymotion'
 " Markdown
 Plug 'preservim/vim-markdown'
-" Color scheme support
+" Tema de colores
 Plug 'joshdick/onedark.vim'
 " Elixir
 Plug 'elixir-editors/vim-elixir'
 call plug#end()
 
-" Markdown friendly
+" Ajustes de Markdown
 let g:vim_markdown_folding_disabled = 1
 let g:vim_markdown_conceal = 0
 let g:vim_markdown_conceal_code_blocks = 0
-let g:vim_markdown_frontmatter = 1   " resalta frontmatter YAML, útil en prompts/notas
+let g:vim_markdown_frontmatter = 1   " resalta el front matter de YAML en prompts y notas
 
 " Para repos grandes
 let g:ctrlp_user_command = ['.git', 'cd %s && git ls-files -co --exclude-standard']
@@ -79,10 +79,10 @@ let g:ctrlp_user_command = ['.git', 'cd %s && git ls-files -co --exclude-standar
 " SQL
 let g:sql_type_default = 'mysql'   " o 'pgsql'
 
-" Fix POSIX/bash = bash friendly
+" Activa el modo POSIX al resaltar scripts de shell.
 let g:is_posix = 1
 
-" Enable syntax highlighting and filetype detection
+" Activa el resaltado de sintaxis y la detección del tipo de archivo.
 syntax on
 filetype plugin indent on
 
@@ -96,7 +96,7 @@ augroup vimrc_ft
   autocmd FileType make setlocal noexpandtab
 augroup END
 
-" Force pure black background after colorscheme
+" Aplica un fondo negro después de cargar el tema.
 augroup MyOnedarkFix
   autocmd!
   autocmd ColorScheme onedark
@@ -106,6 +106,6 @@ augroup MyOnedarkFix
 augroup END
 colorscheme onedark
 
-" Language-specific settings
+" Ajustes por tipo de archivo
 autocmd FileType make setlocal noexpandtab
 

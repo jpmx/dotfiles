@@ -1,5 +1,5 @@
 #
-# ~/.ssh/config for Linux Clients
+# ~/.ssh/config para Linux de escritorio
 #
 Host *
   HashKnownHosts yes

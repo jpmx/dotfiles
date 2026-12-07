@@ -1,37 +1,28 @@
 #!/usr/bin/env bash
 #
-# bashrc is loaded on all bash sessions (interactive and non-interactive)
+# Estas configuraciones se usan en sesiones de Bash interactivas y no interactivas.
 #
 __DF_BASHRC=true
 
-# Try fix missing HOME
+# Si falta HOME, intenta obtener el directorio de la cuenta.
 [ ! "$HOME" ] && export HOME="$(printf ~ 2>/dev/null)"
 
-# OS X Specific
+# Configuración de macOS
 mac_setup() {
-  # Check if we have brew
+  # Verifica que Homebrew esté instalado.
   if [ -f /opt/homebrew/bin/brew ]; then
     eval "$(/opt/homebrew/bin/brew shellenv)"
   else
     return
   fi
 
-  # Add GNU coreutils to path
+  # Agrega GNU coreutils al PATH.
   [ -d /opt/homebrew/opt/coreutils/bin ] && \
     export PATH="/opt/homebrew/opt/coreutils/bin:$PATH"
 
-  # Add GNU's tar to path
+  # Agrega GNU tar al PATH.
   [ -x /opt/homebrew/opt/gnu-tar/libexec/gnubin/tar ] && \
     export PATH="/opt/homebrew/opt/gnu-tar/libexec/gnubin:$PATH"
-
-  # add vscode to gitconfig
-  ! grep -q 'code --wait --new-window' ~/.gitconfig && git config --global core.editor 'code --wait --new-window'
-  if ! grep -q 'tool = vscode' ~/.gitconfig; then
-      git config --global diff.tool vscode
-      git config --global difftool.vscode.cmd 'code --wait --diff $LOCAL $REMOTE'
-      git config --global merge.tool vscode
-      git config --global mergetool.vscode.cmd 'code --wait $MERGED'
-  fi
 
   # Cargo
   [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
@@ -41,11 +32,11 @@ mac_setup() {
   if [ -f /opt/homebrew/bin/fnm ]; then
     [[ ":$PATH:" != *":/opt/homebrew/bin:"* ]] && export PATH="/opt/homebrew/bin:$PATH"
     if [ -n "$FNM_MULTISHELL_PATH" ] && [ -d "$FNM_MULTISHELL_PATH/bin" ]; then
-      # Sub-shell: preserva multishell heredado, no re-evaluar fnm env
+      # En un subshell, reutiliza el entorno de fnm que heredaste.
       [[ ":$PATH:" != *":$FNM_MULTISHELL_PATH/bin:"* ]] && export PATH="$FNM_MULTISHELL_PATH/bin:$PATH"
     else
-      # --use-on-cd sólo si hay al menos una versión instalada; si no, el hook
-      # cae al alias `default` y pregunta interactivamente si instalarlo.
+      # Activa --use-on-cd si hay alguna versión instalada. De lo contrario, el hook usa el
+      # alias default y pregunta si quieres instalar esa versión.
       if /opt/homebrew/bin/fnm list 2>/dev/null | grep -q 'v[0-9]'; then
         eval "$(/opt/homebrew/bin/fnm env --use-on-cd --shell bash)"
       else
@@ -56,9 +47,9 @@ mac_setup() {
 }
 [[ "$OSTYPE" == *'darwin'* ]] && mac_setup
 
-# Linux specific
+# Configuración de Linux
 linux_setup() {
-  # Default PATH for *NIX
+  # PATH predeterminado en sistemas Unix
   export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
   [ -f /etc/bashrc ] && . /etc/bashrc
   ulimit -n 1048576 >/dev/null 2>&1
@@ -73,11 +64,11 @@ linux_setup() {
   if [ -n "$FNM_BIN" ]; then
     [[ ":$PATH:" != *":$FNM_BIN:"* ]] && export PATH="$FNM_BIN:$PATH"
     if [ -n "$FNM_MULTISHELL_PATH" ] && [ -d "$FNM_MULTISHELL_PATH/bin" ]; then
-      # Sub-shell: preserva multishell heredado, no re-evaluar fnm env
+      # En un subshell, reutiliza el entorno de fnm que heredaste.
       [[ ":$PATH:" != *":$FNM_MULTISHELL_PATH/bin:"* ]] && export PATH="$FNM_MULTISHELL_PATH/bin:$PATH"
     else
-      # --use-on-cd sólo si hay al menos una versión instalada; si no, el hook
-      # cae al alias `default` y pregunta interactivamente si instalarlo.
+      # Activa --use-on-cd si hay alguna versión instalada. De lo contrario, el hook usa el
+      # alias default y pregunta si quieres instalar esa versión.
       if "$FNM_BIN/fnm" list 2>/dev/null | grep -q 'v[0-9]'; then
         eval "$(fnm env --use-on-cd --shell bash)"
       else
@@ -89,7 +80,7 @@ linux_setup() {
 }
 [[ "$OSTYPE" == *'linux'* ]] && linux_setup
 
-# Aliases
+# Alias
 setup_aliases() {
   __CA="" && ls --color=auto >/dev/null 2>&1 && __CA="--color=auto"
   alias ls="ls $__CA"
@@ -106,7 +97,7 @@ setup_aliases() {
 }
 
 ###########################################################################
-# Add $HOME Paths
+# Agrega los directorios de ejecutables del usuario al PATH.
 ###########################################################################
 if [ -d "$HOME/.local/bin" ] && [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
   export PATH="$PATH:$HOME/.local/bin"
@@ -116,10 +107,11 @@ if [ "$HOME" != "/" ]; then
 fi
 ###########################################################################
 
-# load aliases and add user's bin to path
+# Carga los alias y la configuración interactiva del usuario.
 if [ "$(echo ~)" != "/" ]; then
-  # Setup aliases on interactive terminal
+  # Define los alias si hay una terminal interactiva.
   [ -t 0 ] && setup_aliases
-  # Load .bash_common for interactive sessions
+  if [[ $- == *i* && -f ~/.bash_aliases ]]; then . ~/.bash_aliases; fi
+  # Carga .bash_common para las sesiones interactivas.
   [ -t 0 ] && [ ! "$__DF_BASH_COMMON" ] && [ -e ~/.bash_common ] && . ~/.bash_common
 fi

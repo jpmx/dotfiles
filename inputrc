@@ -1,61 +1,56 @@
 
-# Filename matching and completion in a case-insensitive fashion
+# Completa nombres de archivo sin distinguir mayúsculas y minúsculas.
 set completion-ignore-case on
 
-# Words which have more than one possible completion cause the matches to be listed immediately
+# Muestra de inmediato las coincidencias cuando hay varias formas de completar una palabra.
 set show-all-if-ambiguous on
 
-# Completed names which are symbolic links to directories have a slash appended
+# Agrega una diagonal a los symlinks que apuntan a directorios al completar sus nombres.
 set mark-symlinked-directories on
 
-# Allow eight-bit input and output
+# Permite entrada y salida de ocho bits.
 set meta-flag on
 set input-meta on
 set output-meta on
 
-# If 'on' readline will convert characters with the eighth bit set
-# to an ASCII key sequence by stripping the eighth bit and prefixing an ESC character
+# Con convert-meta activo, Readline convierte los caracteres de ocho bits en secuencias
+# ASCII con el prefijo ESC.
 set convert-meta off
 
-# Do not autocomplete hidden files unless the pattern explicitly begins with a dot
+# Completa archivos ocultos solo cuando el patrón empieza con un punto.
 set match-hidden-files off
 
-# Show all autocomplete results at once
+# Muestra todos los resultados de autocompletado de una vez.
 set page-completions off
 
-# Disable the terminal echoes ^C after Ctrl+C is pressed
+# Evita que la terminal muestre ^C al presionar Ctrl+C.
 set echo-control-characters off
 
-# The number of possible completions that determines when the user
-# is asked whether the list of possibilities should be displayed
+# A partir de este número de coincidencias, Readline pregunta si quieres ver la lista.
 set completion-query-items 200
 
-# Readline does not insert characters from the completion that match
-# characters after point in the word being completed, so portions
-# of the word following the cursor are not duplicated
+# Al completar una palabra, evita duplicar los caracteres que ya están a la derecha del
+# cursor.
 set skip-completed-text on
 
-# Be more intelligent when autocompleting by also looking at the text after
-# the cursor. For example, when the current line is "cd ~/src/mozil", and
-# the cursor is on the "z", pressing Tab will not autocomplete it to "cd
-# ~/src/mozillail", but to "cd ~/src/mozilla". (This is supported by the
-# Readline used by Bash 4.)
+# Readline en Bash 4 toma en cuenta el texto a la derecha del cursor. Por ejemplo, con el
+# cursor sobre la z en «cd ~/src/mozil», Tab puede completar «cd ~/src/mozilla» sin repetir
+# el final.
 set skip-completed-text on
 
-# Key remap
+# Atajos de teclado
 "\e[1;5D": backward-word
 "\e[1;5C": forward-word
 
-# Search backward through the history for the string of characters
-# between the start of the current line and the point
+# Busca hacia atrás en el historial usando el texto que va del inicio de la línea al cursor.
 "\e[A": history-search-backward
 
-# Search forward through the history for the string of characters
-# between the start of the current line and the point
+# Busca hacia adelante en el historial usando el texto que va del inicio de la línea al
+# cursor.
 "\e[B": history-search-forward
 
-# Completed dir names have a slash appended
+# Muestra una diagonal al final de los nombres de directorio.
 set visible-stats on
 
-# Show menu-complete on tab
+# Recorre las opciones de autocompletado con Tab.
 TAB: menu-complete
