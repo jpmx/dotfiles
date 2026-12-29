@@ -178,6 +178,14 @@ if [[ -f $settings && ! -L $settings ]] && command -v jq >/dev/null &&
   mv -f "$stage/settings" "$settings"
 fi
 
+# Status line de Codex: registra el provider local solo si el usuario no eligió otra barra.
+settings=${CODEX_HOME:-$HOME/.codex}/config.toml
+if [[ -f $settings && ! -L $settings ]] && command -v python3 >/dev/null; then
+  if ! python3 -I packages/install/codex-statusline.py "$settings"; then
+    echo "Se omitió el status line de Codex. Se conserva $settings." >&2
+  fi
+fi
+
 # El instalador de SSH valida su configuración y reporta sus propios errores.
 if ! ./install_ssh; then echo "Falló la instalación de SSH. Revisa el diagnóstico anterior. Se instalaron los demás dotfiles." >&2; fi
 

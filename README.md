@@ -63,3 +63,11 @@ Si falla la validación, el instalador restaura la configuración anterior. Cuan
 El repo incluye un status line para Claude Code en `packages/claude/statusline.sh`. A la izquierda muestra el modelo, el effort, el directorio actual, la rama de Git y el título de la sesión. A la derecha muestra el uso de la ventana de contexto y el hostname. Requiere `jq`.
 
 Si ya existe `~/.claude/settings.json` y `jq` está instalado, el instalador agrega la llave `statusLine` apuntando al script del checkout en `~/.dotfiles`. Los demás ajustes del archivo no cambian. Si ya tienes un `statusLine`, el instalador lo conserva. Para adoptar el del repo, borra esa llave y ejecuta `./install` de nuevo.
+
+## Status line de Codex
+
+El provider MCP de `packages/codex/statusline.py` muestra el modelo, el effort, el directorio, la rama de Git cuando existe y el título de la sesión a la izquierda. A la derecha muestra el uso de contexto y el hostname, por ejemplo `258k/1M 26% · host.example.com`. Cada campo usa un color del tema de Codex.
+
+Con Python 3.11 o posterior, `./install` registra el servidor `local_statusline` y selecciona la barra en `~/.codex/config.toml` si el archivo ya existe. Si definiste `CODEX_HOME`, usa el archivo de ese directorio. El instalador conserva los symlinks y respeta cualquier `tui.status_line`, `tui.status_line_provider` o `mcp_servers.local_statusline` existente.
+
+El comando apunta al script del checkout. Reinicia Codex para cargar la barra o sus actualizaciones. Para volver a la barra integrada, selecciona el provider predeterminado en `/statusline`.

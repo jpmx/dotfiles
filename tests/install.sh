@@ -7,7 +7,7 @@ trap 'rm -rf "$tmp"' EXIT
 fixture=$tmp/repo
 mkdir -p "$fixture" "$tmp/bin"
 mkdir -p "$fixture/packages"
-cp -R packages/install "$fixture/packages/"
+cp -R packages/install packages/codex "$fixture/packages/"
 cp install bashrc bash_common bash_profile gitconfig gitignore_global vimrc inputrc tmux.conf dir_colors screenrc "$fixture/"
 # La migración SSH tiene su propia suite. Esta prueba evita la red y el modo interactivo de
 # Vim.
@@ -20,6 +20,7 @@ echo "$TEST_OS"
 UNAME
 chmod +x "$fixture/install_ssh" "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" GIT_CONFIG_NOSYSTEM=1
+unset CODEX_HOME
 unset GIT_CONFIG_GLOBAL GIT_DIR GIT_WORK_TREE GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL XDG_STATE_HOME SSH_CONNECTION SSH_TTY
 export HOME="$tmp/linux home" XDG_CONFIG_HOME="$tmp/xdg" TEST_OS=Linux
 mkdir -p "$HOME/.dotfiles_backup"
@@ -100,6 +101,63 @@ if command -v jq >/dev/null; then
   printf '{"statusLine":{"type":"command","command":"personal"}}\n' > "$HOME/.claude/settings.json"
   installed
   [[ $(cat "$HOME/.claude/settings.json") == '{"statusLine":{"type":"command","command":"personal"}}' ]]
+fi
+
+# Codex conserva los ajustes personales y toma el provider del checkout.
+[[ ! -e $HOME/.codex ]]
+if python3 -I -c 'import tomllib' 2>/dev/null; then
+  mkdir "$HOME/.codex"
+  config=$HOME/.codex/config.toml
+  printf 'model_context_window = 872000\n[tui]\n# Mi tema\ntheme = "dracula"\n' > "$config"
+  chmod 640 "$config"
+  installed
+  [[ -n $(find "$config" -perm 0640) ]]
+  python3 -I - "$config" <<'PY'
+import json, subprocess, sys, tomllib
+from pathlib import Path
+
+config = Path(sys.argv[1]).read_text()
+assert '# Mi tema' in config
+data = tomllib.loads(config)
+assert data['model_context_window'] == 872000 and data['tui']['theme'] == 'dracula'
+provider = data['tui']['status_line_provider']
+server = data['mcp_servers'][provider['server']]
+assert Path(server['args'][-1]) == Path('packages/codex/statusline.py').resolve()
+
+def request(method, **params):
+    message = dict(jsonrpc='2.0', id=1, method=method, params=params)
+    reply = subprocess.check_output(
+        [server['command'], *server['args']], input=json.dumps(message) + '\n', text=True
+    )
+    return json.loads(reply)['result']
+
+tool, = request('tools/list')['tools']
+assert tool['name'] == provider['tool']
+entry, = tool['_meta']['openai/ui']['entrypoints']
+assert entry['type'] == 'statusline'
+context = dict(used_tokens=258000, context_window_size=1000000, used_percentage=26)
+state = {'thread': {'usage': {'context': context}, 'workspace': {'cwd': str(Path.cwd())}}}
+result = request('resources/read', uri=entry['resourceUri'], _meta={'com.openai/codex-statusline-state': state})
+left, spacer, tokens, percent, dot, host = json.loads(result['contents'][0]['text'])['children']
+branch = subprocess.check_output(['git', 'symbolic-ref', '--short', 'HEAD'], text=True).strip()
+assert left['children'][-1]['children'] == [branch] and spacer['type'] == 'spacer'
+assert tokens['children'] == ['258k/1M'] and percent['children'] == ['26%']
+PY
+  cp "$config" "$tmp/codex-installed"
+  installed
+  cmp "$config" "$tmp/codex-installed"
+  for personal in '[tui]\nstatus_line = ["model"]' '[tui]\nstatus_line_provider = "default"' \
+                  '[mcp_servers.local_statusline]\ncommand = "personal"' '[toml incompleto'; do
+    printf '%b\n' "$personal" > "$config"
+    cp "$config" "$tmp/codex-personal"
+    installed
+    cmp "$config" "$tmp/codex-personal"
+  done
+  : > "$config"
+  mv "$config" "$tmp/codex-link"
+  ln -s "$tmp/codex-link" "$config"
+  installed
+  [[ -L $config && ! -s $tmp/codex-link ]]
 fi
 
 # Una Mac nueva usa la identidad heredada. La configuración de Git recibe actualizaciones de
@@ -214,8 +272,11 @@ printf '#!/bin/sh\nexit 1\n' > install_ssh
 printf '# plantilla sin commit\n' >> bashrc
 mkdir "$HOME/.claude"
 printf '{}\n' > "$HOME/.claude/settings.json"
+mkdir "$HOME/.codex"
+: > "$HOME/.codex/config.toml"
 PATH="$tmp/no-git" installed 2>"$tmp/warnings"
 [[ $(cat "$HOME/.claude/settings.json") == '{}' ]]
+[[ ! -s $HOME/.codex/config.toml ]]
 grep -Fq 'El historial de Git no está disponible' "$tmp/warnings"
 grep -Fq 'Falló la instalación de SSH' "$tmp/warnings"
 grep -Fq 'La descarga de vim-plug falló' "$tmp/warnings"
