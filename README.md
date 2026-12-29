@@ -57,3 +57,9 @@ En clientes sin soporte de `Include`, el instalador escribe los valores globales
 En el home de la cuenta, la validación usa la búsqueda habitual de OpenSSH e incluye los archivos de configuración adicionales del sistema (drop-ins). Con un `HOME` alternativo, lee los archivos de ese directorio, resuelve ahí los `Include` estáticos anidados y deja que OpenSSH expanda los tokens que dependen del host.
 
 Si falla la validación, el instalador restaura la configuración anterior. Cuando la migración reescribe un `~/.ssh/config` existente, guarda el original en `~/.dotfiles_backup/ssh.*`, junto con el fragmento compartido anterior si lo había. Para automatizar la instalación, `install_ssh` devuelve un código de error si falla. El instalador general avisa si falla SSH o la instalación de los plugins opcionales de Vim y continúa con los demás pasos.
+
+## Status line de Claude Code
+
+El repo incluye un status line para Claude Code en `packages/claude/statusline.sh`. A la izquierda muestra el modelo, el effort, el directorio actual, la rama de Git y el título de la sesión. A la derecha muestra el uso de la ventana de contexto y el hostname. Requiere `jq`.
+
+Si ya existe `~/.claude/settings.json` y `jq` está instalado, el instalador agrega la llave `statusLine` apuntando al script del checkout en `~/.dotfiles`. Los demás ajustes del archivo no cambian. Si ya tienes un `statusLine`, el instalador lo conserva. Para adoptar el del repo, borra esa llave y ejecuta `./install` de nuevo.

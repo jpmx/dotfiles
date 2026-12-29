@@ -86,6 +86,22 @@ for file in "$tmp/inputrc-v1" "$tmp/inputrc-v2"; do
 done
 cmp inputrc "$HOME/.inputrc"
 
+# Si existe la configuración de Claude Code, agrega el status line del repo sin tocar los
+# demás ajustes. Un statusLine existente se conserva byte por byte.
+[[ ! -e $HOME/.claude ]]
+if command -v jq >/dev/null; then
+  mkdir "$HOME/.claude"
+  printf '{\n  "theme": "dark"\n}\n' > "$HOME/.claude/settings.json"
+  chmod 640 "$HOME/.claude/settings.json"
+  installed
+  [[ $(jq -r '.statusLine.type + " " + .statusLine.command + " " + .theme' "$HOME/.claude/settings.json") == \
+     'command bash ~/.dotfiles/packages/claude/statusline.sh dark' ]]
+  [[ -n $(find "$HOME/.claude/settings.json" -perm 0640) ]]
+  printf '{"statusLine":{"type":"command","command":"personal"}}\n' > "$HOME/.claude/settings.json"
+  installed
+  [[ $(cat "$HOME/.claude/settings.json") == '{"statusLine":{"type":"command","command":"personal"}}' ]]
+fi
+
 # Una Mac nueva usa la identidad heredada. La configuración de Git recibe actualizaciones de
 # la plantilla hasta que el usuario la personaliza.
 export HOME="$tmp/mac home" TEST_OS=Darwin
@@ -196,7 +212,10 @@ VIM
 chmod +x "$tmp/no-git/curl" "$tmp/no-git/vim"
 printf '#!/bin/sh\nexit 1\n' > install_ssh
 printf '# plantilla sin commit\n' >> bashrc
+mkdir "$HOME/.claude"
+printf '{}\n' > "$HOME/.claude/settings.json"
 PATH="$tmp/no-git" installed 2>"$tmp/warnings"
+[[ $(cat "$HOME/.claude/settings.json") == '{}' ]]
 grep -Fq 'El historial de Git no está disponible' "$tmp/warnings"
 grep -Fq 'Falló la instalación de SSH' "$tmp/warnings"
 grep -Fq 'La descarga de vim-plug falló' "$tmp/warnings"

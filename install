@@ -167,6 +167,17 @@ if [[ -s $stage/identity && ! -e $HOME/.zprofile && ! -L $HOME/.zprofile ]]; the
   install_new "$stage/identity" "$HOME/.zprofile"
 fi
 
+# Status line de Claude Code: apunta al script del checkout y conserva un statusLine existente.
+settings=$HOME/.claude/settings.json
+if [[ -f $settings && ! -L $settings ]] && command -v jq >/dev/null &&
+   jq -e 'has("statusLine") | not' "$settings" >/dev/null 2>&1; then
+  jq '.statusLine = {type: "command", command: "bash ~/.dotfiles/packages/claude/statusline.sh"}' \
+    "$settings" > "$stage/settings"
+  mode=$(stat -c '%a' "$settings" 2>/dev/null || stat -f '%Lp' "$settings")
+  chmod "$mode" "$stage/settings"
+  mv -f "$stage/settings" "$settings"
+fi
+
 # El instalador de SSH valida su configuración y reporta sus propios errores.
 if ! ./install_ssh; then echo "Falló la instalación de SSH. Revisa el diagnóstico anterior. Se instalaron los demás dotfiles." >&2; fi
 
